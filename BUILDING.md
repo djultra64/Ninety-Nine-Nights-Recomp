@@ -4,6 +4,8 @@ For a ready-to-play build, use [Releases](https://github.com/djultra64/Ninety-Ni
 
 The native entry point and SDK build without game data. The translated host requires your own complete extracted Xbox 360 disc with `default.xex` and `data/`. The [supported executable](config/supported-game.json) has title ID `4D5307DB` and media ID `5D48689C`. The ISO digest in that file belongs to the optional developer import utility. Player setup instead verifies the files inside the disc, so different disc padding can work.
 
+The [RecompLauncher profile](recomplauncher.json) identifies a verified USA / Europe disc image of 7,834,894,336 bytes with CRC32 `21747a13`. These are measurements from a project import that passed the file checks for media ID `5D48689C`. The launcher's match badge is optional. A different image size or CRC can still pass N3's content checks.
+
 Keep the original in a separate directory. Use a short build path, preferably without spaces. All commands below keep generated sources, library installations and output archives in ignored directories. Never commit the contents of `local/` or upload it as a release.
 
 ## Prerequisites
@@ -111,14 +113,22 @@ The Linux tarball uses the Vulkan renderer and the patched SDL shared library. T
 umask 022
 ARCH=x86_64 appimagetool -n --runtime-file /path/to/runtime-x86_64 --comp zstd \
   --mksquashfs-opt=-processors --mksquashfs-opt=2 --mksquashfs-opt=-no-xattrs \
-  out/N3.AppDir out/dist/Ninety-Nine-Nights-Recomp-v0.1.0-linux-x86_64.AppImage
+  out/N3.AppDir out/dist/Ninety-Nine-Nights-Recomp-v0.1.1-linux-x86_64.AppImage
 ```
 
 The release uses appimagetool build 370 (`11d54c9`) and runtime `fedfad5`. RecompLauncher unpacks the AppImage and runs `AppRun`. The script locates `N3` relative to itself, including when `APPIMAGE` is unset.
 
+### RecompLauncher packaging
+
+`tools/package_release.py` uses the CMake project version for download names. Package 0.1.1 reuses the 0.1.0 native binaries. The Windows file properties and Linux application metadata still identify that build.
+
+The ZIP, tarball and AppDir all take `recomplauncher.json` from the repository root. Keep it next to `N3.exe` or `N3` and at `/recomplauncher.json` inside the AppImage. RecompLauncher resolves the versioned AppImage name to its unpacked `AppRun`. Both launch settings pass command-line flags only when selected.
+
+With `RECOMPLAUNCHER=1`, N3 runs without a file picker. It uses `RECOMPLAUNCHER_DATA` for `game/`, `user/`, `logs/` and `cache/` on both platforms, including when Linux sets only `APPDIR` for the unpacked image. Easy Setup runs `--prepare --game=PATH` on import. After an update, `--prepare` alone checks the installed files and reports `progress 1 Already built` if they are current. Only `user/` is included in save backups.
+
 ## 4. Source and library replacement
 
-The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
+The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
 
 To rebuild a modified library without the original game, follow step 1, then make changes in `local/sdk-src/thirdparty/FFmpeg` or `local/sdk-src/thirdparty/libmspack`. The corresponding subdirectories of `runtime-source/sdk/thirdparty/` supply the sources. Use the SDK configure and build commands for your OS above. Build and install the SDK only. A modified SDK is expected to differ from the official receipt.
 

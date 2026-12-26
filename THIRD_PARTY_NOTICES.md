@@ -34,10 +34,10 @@ These components are used under the GNU Lesser General Public License, version
 and `licenses/libmspack/COPYING.LIB`. The FFmpeg build uses the SDK's configuration
 and overlay with GPL, nonfree and version 3 components disabled.
 
-The [v0.1.0 release](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.1.0)
+The [v0.1.1 release](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.1.1)
 includes a **runtime-source.tar.gz** archive with the corresponding library sources,
 configuration, SDK build files and replacement instructions. The
-[build guide](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/blob/v0.1.0/BUILDING.md)
+[build guide](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/blob/v0.1.1/BUILDING.md)
 explains how to rebuild and replace the two shared libraries independently of the game.
 You may modify those components and reverse engineer the combined work to debug
 your changes to the LGPL components.

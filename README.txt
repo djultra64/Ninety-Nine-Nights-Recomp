@@ -1,5 +1,5 @@
 NINETY-NINE NIGHTS RECOMP
-Version 0.1.0  |  Windows and Linux x86-64  |  djultra64
+Package 0.1.1  |  Windows and Linux x86-64  |  djultra64
 
 This is an experimental, unofficial PC port. Bring your own unmodified Xbox 360
 disc image (.iso) or a complete extracted folder. The original game files and
@@ -18,8 +18,16 @@ FIRST RUN
    files, makes a private copy and adds the Video menu to that copy. Start the
    same program next time. You do not need to select the disc again.
 
-With RecompLauncher, choose the ISO or the extracted folder in Easy Setup.
-Choose Play after setup finishes. Open Saves and Settings shows your profile.
+RECOMPLAUNCHER
+
+In Easy Setup, choose your USA / Europe ISO or the folder containing default.xex
+and data. Play opens the game directly. On the game's page, select Display mode
+to override the in-game choice at launch or turn on Keyboard controls. Leave
+both at their defaults to launch with the same options as before.
+
+Open Saves and Settings shows your profile. Open Logs shows recent game logs.
+An update reuses your prepared files. Package 0.1.1 includes the same native
+executables as 0.1.0.
 
 PLAY
 
