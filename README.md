@@ -4,18 +4,22 @@
 
 <p align="center">
   Play the Xbox 360 version of <strong>Ninety-Nine Nights</strong> natively on Windows and Linux.<br>
-  By <a href="https://github.com/djultra64"><strong>djultra64</strong></a> · <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.1.0">v0.1.0</a> · Experimental<br>
-  <strong>Requires your own Xbox 360 disc image or extracted game files.</strong>
+  By <a href="https://github.com/djultra64"><strong>djultra64</strong></a> · <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.1.1">v0.1.1</a> · Experimental<br>
+  <strong>Bring your own USA / Europe Xbox 360 copy (media ID <code>5D48689C</code>).</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-windows-x64.zip"><img alt="Download for Windows x64 (ZIP)" src="https://img.shields.io/badge/Windows_x64-ZIP-22649b?style=for-the-badge"></a>
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-linux-x86_64.AppImage"><img alt="Download for Linux x86-64 (AppImage)" src="https://img.shields.io/badge/Linux-AppImage-9c3933?style=for-the-badge"></a>
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-linux-x86_64.tar.gz"><img alt="Download for Linux x86-64 (tar.gz)" src="https://img.shields.io/badge/Linux-tar.gz-875b25?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-windows-x64.zip"><img alt="Download for Windows x64 (ZIP)" src="https://img.shields.io/badge/Windows_x64-ZIP-22649b?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-linux-x86_64.AppImage"><img alt="Download for Linux x86-64 (AppImage)" src="https://img.shields.io/badge/Linux-AppImage-9c3933?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-linux-x86_64.tar.gz"><img alt="Download for Linux x86-64 (tar.gz)" src="https://img.shields.io/badge/Linux-tar.gz-875b25?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> · <a href="#how-to-play">How to play</a> · <a href="#graphics">Graphics</a> · <a href="#controls">Controls</a> · <a href="#requirements-and-saves">Saves</a> · <a href="BUILDING.md">Build from source</a>
+  <a href="https://recomplauncher.com/game/ninety-nine-nights-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> · <a href="#how-to-play">How to play</a> · <a href="#recomplauncher">RecompLauncher</a> · <a href="#graphics">Graphics</a> · <a href="#controls">Controls</a> · <a href="#requirements-and-saves">Saves</a> · <a href="BUILDING.md">Build from source</a>
 </p>
 
 ![Inphyy leads her troops into a crowded field as the first mission sets the objective to defeat 50 enemies.](docs/images/inphyy-opening-battle.png)
@@ -31,7 +35,7 @@
 - **Controller and keyboard support.** Use a gamepad or enable [keyboard controls](#controls) for both sticks, the D-pad and the face buttons.
 - **Five languages.** Choose English, French, German, Italian or Spanish in the original Options menu.
 - **One-time setup.** Import an ISO or extracted folder. The port adds the Video menu to a local copy and leaves your original files untouched.
-- **RecompLauncher integration.** Easy Setup handles the import. Saves and settings stay separate from the game files and graphics cache.
+- **RecompLauncher integration.** Import your copy once, pick a display mode, enable keyboard controls and launch directly into the game. Save backups include your profile and settings.
 
 ## How to play
 
@@ -52,9 +56,11 @@
 
 ### RecompLauncher
 
-<a href="https://recomplauncher.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="44"></picture></a>
+1. Install [Ninety-Nine Nights Recomp by djultra64](https://recomplauncher.com/game/ninety-nine-nights-recomp). In **Easy Setup**, choose your ISO or the **folder** that contains `default.xex` and `data`.
+2. On the game's page, leave **Display mode** on **Use in-game setting** or choose **Windowed** or **Fullscreen**. Turn on **Keyboard controls** to play without a gamepad.
+3. Choose **Play** to go straight into the game. After an update, choose **Build Now** if prompted. N3 reuses your prepared files when they are complete.
 
-In **Easy Setup**, select the ISO or the **folder** containing `default.xex`. Once setup finishes, choose **Play**. The Windows ZIP and Linux AppImage both include the [setup file](recomplauncher.json).
+**Open Saves and Settings** takes you to your profile. **Open Logs** takes you to recent game logs. The [RecompLauncher profile](recomplauncher.json) is included in the Windows ZIP, Linux AppImage and Linux tarball.
 
 ## Graphics
 
@@ -116,7 +122,7 @@ Use a 64-bit processor with **x86-64-v2** support and a current graphics driver.
 
 ## Compatibility and support
 
-The first public build is **experimental**. Inphyy’s opening mission has been played on Windows and Linux. Later missions and cutscenes may still have issues. The number of frames you see can drop below the combat update rate, particularly in windowed mode on Windows.
+This release is **experimental**. Package 0.1.1 uses the same native binaries as 0.1.0. Inphyy’s opening mission has been played on Windows and Linux. Later missions and cutscenes may still have issues. The number of frames you see can drop below the combat update rate, particularly in windowed mode on Windows.
 
 <details>
 <summary><strong>Setup rejects my copy or the file picker doesn't open</strong></summary>
