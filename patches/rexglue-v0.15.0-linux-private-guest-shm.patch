@@ -1,0 +1,71 @@
+diff --git a/include/rex/memory/virtual_memory.h b/include/rex/memory/virtual_memory.h
+index ef695b0e..581ee552 100644
+--- a/include/rex/memory/virtual_memory.h
++++ b/include/rex/memory/virtual_memory.h
+@@ -172,6 +172,16 @@ REX_API std::filesystem::path CreateFileMappingName(std::string_view prefix);
+  */
+ REX_API void RemoveStaleFileMappings(std::string_view prefix);
+ 
++/**
++ * N3: removes the name of a shared memory object that its process keeps to itself, so a killed
++ * process leaves nothing behind. Views still map through the handle. Only Linux has a name to
++ * remove here.
++ *
++ * @param path Name the object was created with.
++ * @return False when the name could not be removed. One that is already gone is not a failure.
++ */
++REX_API bool UnlinkFileMappingName(const std::filesystem::path& path);
++
+ /**
+  * Closes a handle CreateFileMappingHandle returned. POSIX unlinks the object.
+  *
+diff --git a/src/base/memory_posix.cpp b/src/base/memory_posix.cpp
+index ab06f5ee..1e34ae64 100644
+--- a/src/base/memory_posix.cpp
++++ b/src/base/memory_posix.cpp
+@@ -419,6 +419,14 @@ void RemoveStaleFileMappings([[maybe_unused]] std::string_view prefix) {
+ #endif
+ }
+ 
++bool UnlinkFileMappingName([[maybe_unused]] const std::filesystem::path& path) {
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
++  return shm_unlink(BuildSHMName(path).c_str()) == 0 || errno == ENOENT;
++#else
++  return true;
++#endif
++}
++
+ void CloseFileMappingHandle(FileMappingHandle handle, const std::filesystem::path& path) {
+   close(handle);
+ #if !REX_PLATFORM_ANDROID
+diff --git a/src/base/memory_win.cpp b/src/base/memory_win.cpp
+index fb9fff63..8a369cf9 100644
+--- a/src/base/memory_win.cpp
++++ b/src/base/memory_win.cpp
+@@ -203,6 +203,10 @@ std::filesystem::path CreateFileMappingName(std::string_view prefix) {
+ 
+ void RemoveStaleFileMappings([[maybe_unused]] std::string_view prefix) {}
+ 
++bool UnlinkFileMappingName([[maybe_unused]] const std::filesystem::path& path) {
++  return true;
++}
++
+ void CloseFileMappingHandle(FileMappingHandle handle,
+                             [[maybe_unused]] const std::filesystem::path& path) {
+   CloseHandle(handle);
+diff --git a/src/kernel/memory.cpp b/src/kernel/memory.cpp
+index 28eda194..72550ab0 100644
+--- a/src/kernel/memory.cpp
++++ b/src/kernel/memory.cpp
+@@ -299,6 +299,11 @@ bool GuestAddressSpace::Initialize() {
+     REX_ASSERT_ALWAYS();
+     return false;
+   }
++  // Every view maps through the handle. The destructor closes it after a failure.
++  if (!rex::memory::UnlinkFileMappingName(file_name_)) {
++    REXSYS_ERROR("Unable to remove the name of the guest memory.");
++    return false;
++  }
+ 
+ #if REX_PLATFORM_MAC
+   if (MapViewsMac()) {

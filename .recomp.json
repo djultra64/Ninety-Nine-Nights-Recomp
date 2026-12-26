@@ -1,0 +1,19 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Ninety-Nine Nights",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "project": "Ninety-Nine Nights Recomp",
+  "status": "released",
+  "targets": ["Windows", "Linux"],
+  "toolchain": "Rexglue",
+  "approach": "Static PowerPC recompilation with ReXGlue. The Xenos renderer uses Direct3D 12 on Windows and Vulkan on Linux.",
+  "maintainers": [
+    { "name": "djultra64", "link": "https://github.com/djultra64" }
+  ],
+  "help": [
+    "Campaign compatibility reports",
+    "Frame pacing during large battles and cutscenes"
+  ],
+  "notes": "Experimental release. The port preserves 40 combat updates per second and adds graphics options to the in-game menu. A matching Xbox 360 disc image or extracted copy is required. Full campaign compatibility has not been verified."
+}

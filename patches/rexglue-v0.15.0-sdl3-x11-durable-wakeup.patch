@@ -1,0 +1,136 @@
+diff --git a/src/video/x11/SDL_x11events.c b/src/video/x11/SDL_x11events.c
+index dd44207..51323a7 100644
+--- a/src/video/x11/SDL_x11events.c
++++ b/src/video/x11/SDL_x11events.c
+@@ -2221,9 +2221,27 @@ static bool X11_PollEvent(Display *display, XEvent *event)
+     return true;
+ }
+ 
++#ifdef SDL_PLATFORM_LINUX
++#include <sys/eventfd.h>
++#include <unistd.h>
++#include <errno.h>
++#endif
++#ifdef SDL_PLATFORM_LINUX
++#include <poll.h>
++#include <time.h>
++#endif
++
+ void X11_SendWakeupEvent(SDL_VideoDevice *_this, SDL_Window *window)
+ {
+     SDL_VideoData *data = _this->internal;
++#ifdef SDL_PLATFORM_LINUX
++    // djultra64: retain the notification even if a WSI reader drains X11.
++    const Uint64 value = 1;
++    ssize_t written;
++    do { written = write(data->wakeup_event_fd, &value, sizeof(value)); }
++    while (written < 0 && errno == EINTR);
++    return;
++#else
+     Display *req_display = data->request_display;
+     Window xwindow = window->internal->xwindow;
+     XClientMessageEvent event;
+@@ -2239,6 +2257,7 @@ void X11_SendWakeupEvent(SDL_VideoDevice *_this, SDL_Window *window)
+     /* XSendEvent returns a status and it could be BadValue or BadWindow. If an
+       error happens it is an SDL's internal error and there is nothing we can do here. */
+     X11_XFlush(req_display);
++#endif
+ }
+ 
+ int X11_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS)
+@@ -2258,7 +2277,26 @@ int X11_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS)
+         return 0;
+     } else {
+         // Use SDL_IOR_NO_RETRY to ensure SIGINT will break us out of our wait
++#ifdef SDL_PLATFORM_LINUX
++        struct pollfd fds[2] = {{ConnectionNumber(display), POLLIN | POLLPRI, 0},
++                                {videodata->wakeup_event_fd, POLLIN, 0}};
++        struct timespec ts, *timeout = NULL;
++        if (timeoutNS >= 0) {
++            ts.tv_sec = timeoutNS / SDL_NS_PER_SECOND;
++            ts.tv_nsec = timeoutNS % SDL_NS_PER_SECOND;
++            timeout = &ts;
++        }
++        int err = ppoll(fds, 2, timeout, NULL);
++        if (err > 0 && (fds[1].revents & POLLIN)) {
++            Uint64 value;
++            ssize_t received;
++            do { received = read(videodata->wakeup_event_fd, &value, sizeof(value)); }
++            while (received < 0 && errno == EINTR);
++            return 1;
++        }
++#else
+         int err = SDL_IOReady(ConnectionNumber(display), SDL_IOR_READ | SDL_IOR_NO_RETRY, timeoutNS);
++#endif
+         if (err > 0) {
+             if (!X11_PollEvent(display, &xevent)) {
+                 /* Someone may have beat us to reading the fd. Return 1 here to
+diff --git a/src/video/x11/SDL_x11video.c b/src/video/x11/SDL_x11video.c
+index 955fcfa..d7d071d 100644
+--- a/src/video/x11/SDL_x11video.c
++++ b/src/video/x11/SDL_x11video.c
+@@ -52,6 +52,12 @@ static void X11_VideoQuit(SDL_VideoDevice *_this);
+ 
+ // X11 driver bootstrap functions
+ 
++#ifdef SDL_PLATFORM_LINUX
++#include <sys/eventfd.h>
++#include <unistd.h>
++#include <errno.h>
++#endif
++
+ static void X11_DeleteDevice(SDL_VideoDevice *device)
+ {
+     SDL_VideoData *data = device->internal;
+@@ -64,6 +70,9 @@ static void X11_DeleteDevice(SDL_VideoDevice *device)
+     if (data->request_display) {
+         X11_XCloseDisplay(data->request_display);
+     }
++#ifdef SDL_PLATFORM_LINUX
++    if (data->wakeup_event_fd >= 0) close(data->wakeup_event_fd);
++#endif
+     SDL_free(data->windowlist);
+     SDL_free(device->internal);
+     SDL_free(device);
+@@ -119,6 +128,9 @@ static SDL_VideoDevice *X11_CreateDevice(void)
+         return NULL;
+     }
+     device->internal = data;
++#ifdef SDL_PLATFORM_LINUX
++    data->wakeup_event_fd = -1;
++#endif
+ 
+     data->global_mouse_changed = true;
+ 
+@@ -136,6 +148,16 @@ static SDL_VideoDevice *X11_CreateDevice(void)
+         return NULL;
+     }
+ 
++#ifdef SDL_PLATFORM_LINUX
++    // djultra64: XCB/WSI can drain the shared display fd without servicing SDL.
++    data->wakeup_event_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
++    if (data->wakeup_event_fd < 0) {
++        SDL_SetError("Could not create X11 wake descriptor (errno %d)", errno);
++        X11_DeleteDevice(device);
++        return NULL;
++    }
++#endif
++
+ #ifdef X11_DEBUG
+     X11_XSynchronize(data->display, True);
+ #endif
+diff --git a/src/video/x11/SDL_x11video.h b/src/video/x11/SDL_x11video.h
+index 026593a..563ba79 100644
+--- a/src/video/x11/SDL_x11video.h
++++ b/src/video/x11/SDL_x11video.h
+@@ -193,6 +193,10 @@ struct SDL_VideoData
+     bool use_steam_screen_keyboard;
+ 
+     bool is_xwayland;
++#ifdef SDL_PLATFORM_LINUX
++    // djultra64: durable wake signal independent of other X11/XCB readers.
++    int wakeup_event_fd;
++#endif
+ };
+ 
+ extern bool X11_UseDirectColorVisuals(void);

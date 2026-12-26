@@ -1,0 +1,744 @@
+diff --git a/include/rex/kernel/heap.h b/include/rex/kernel/heap.h
+index daa8a356..a20758ac 100644
+--- a/include/rex/kernel/heap.h
++++ b/include/rex/kernel/heap.h
+@@ -547,6 +547,16 @@ class REX_KERNEL_API PhysicalHeap : public BaseHeap {
+    */
+   void EnableAccessCallbacks(u32 physical_address, u32 length,
+                              bool enable_invalidation_notifications, bool enable_data_providers);
++  /** Same as EnableAccessCallbacks, called with the watch lock held. */
++  void EnableAccessCallbacksLocked(u32 physical_address, u32 length,
++                                   bool enable_invalidation_notifications,
++                                   bool enable_data_providers);
++  /**
++   * N3: remembers which physical pages of a watch request are free. No view can watch those, and
++   * the title fills them without a fault after their commit, which calls the callbacks for them.
++   * Called with the watch lock held, which must stay held until the views are watched.
++   */
++  void NoteWatchOfFreePagesLocked(u32 physical_address, u32 length);
+   /**
+    * Triggers the physical memory access callbacks of the watched pages in a range.
+    *
+@@ -592,13 +602,19 @@ class REX_KERNEL_API PhysicalHeap : public BaseHeap {
+   bool IsHostPageWriteWatched(u32 host_page_number) const override;
+ 
+   /**
+-   * Takes the memory watch lock when this heap or its parent has guest pages smaller than host
+-   * pages.
+-   *
+-   * @return The held lock, or an empty lock when neither does.
++   * N3: always takes the memory watch lock, so an allocation holds it from before its commit until
++   * the callbacks know about it.
+    */
+   std::unique_lock<rex::platform::RankedMutex> AcquireHostPageReconcileLock() const override;
+ 
++  /**
++   * N3: calls the callbacks for the committed pages of a range that were watched while free. Called
++   * with the watch lock held and without heap locks.
++   */
++  void NotifyCommitLocked(u32 address, u32 size);
++
++  class CommitNotice;
++
+   VirtualHeap* parent_heap_; /**< Virtual heap whose pages back this physical heap. */
+ 
+   u32 system_page_size_;
+@@ -798,6 +814,8 @@ class REX_KERNEL_API GuestAddressSpace : public ISystemHeap {
+ 
+   /**
+    * Enables physical memory access callbacks for a memory range, snapped to system page boundaries.
++   * A page that is free has no access to watch. N3: the next commit of it through a physical view
++   * calls the callbacks instead, because the title fills it without a fault.
+    */
+   void EnablePhysicalMemoryAccessCallbacks(u32 physical_address, u32 length,
+                                            bool enable_invalidation_notifications,
+@@ -964,6 +982,11 @@ class REX_KERNEL_API GuestAddressSpace : public ISystemHeap {
+   friend class WorkspaceHeap;
+ 
+   friend class PhysicalHeap;
++  /**
++   * N3: physical pages watched while they were not committed, a bit for each 4 KiB. The watch lock
++   * guards it, so a commit sees the request or the request sees the commit.
++   */
++  std::vector<u64> pages_watched_while_free_;
+   rex::platform::RankedMutex watch_mutex_{rex::platform::LockRank::kLeaf};
+   std::vector<std::unique_ptr<std::pair<PhysicalMemoryInvalidationCallback, void*>>>
+       physical_memory_invalidation_callbacks_;
+diff --git a/src/kernel/memory.cpp b/src/kernel/memory.cpp
+index 72550ab0..daa7df5b 100644
+--- a/src/kernel/memory.cpp
++++ b/src/kernel/memory.cpp
+@@ -82,6 +82,14 @@ void ObservePhysicalHeap() {
+   }
+ }
+ 
++std::atomic<PhysicalHeapStepObserver> g_physical_heap_step_observer{nullptr};
++
++void ObservePhysicalHeapStep(PhysicalHeapStep step) {
++  if (const auto observer = g_physical_heap_step_observer.load(std::memory_order_acquire)) {
++    observer(step);
++  }
++}
++
+ class PendingScribble : public NonCopyable {
+  public:
+   PendingScribble(u32 allocation_type, u32 protect)
+@@ -345,6 +353,7 @@ bool GuestAddressSpace::Initialize() {
+ 
+   heaps_.physical.Initialize(this, physical_membase_, kernel::HeapType::kGuestPhysical, 0x00000000,
+                              0x20000000, kPageSize4KiB);
++  pages_watched_while_free_.assign(heaps_.physical.GetTotalPageCount() / 64, 0);
+   heaps_.va0000000.Initialize(this, virtual_membase_, kernel::HeapType::kGuestPhysical, 0xA0000000,
+                               0x20000000, kPageSize64KiB, &heaps_.physical);
+   heaps_.vc0000000.Initialize(this, virtual_membase_, kernel::HeapType::kGuestPhysical, 0xC0000000,
+@@ -711,12 +720,23 @@ void GuestAddressSpace::UnregisterPhysicalMemoryInvalidationCallback(void* callb
+ void GuestAddressSpace::EnablePhysicalMemoryAccessCallbacks(u32 physical_address, u32 length,
+                                                             bool enable_invalidation_notifications,
+                                                             bool enable_data_providers) {
+-  heaps_.va0000000.EnableAccessCallbacks(physical_address, length,
+-                                         enable_invalidation_notifications, enable_data_providers);
+-  heaps_.vc0000000.EnableAccessCallbacks(physical_address, length,
+-                                         enable_invalidation_notifications, enable_data_providers);
+-  heaps_.ve0000000.EnableAccessCallbacks(physical_address, length,
+-                                         enable_invalidation_notifications, enable_data_providers);
++  const DeferredLogScope deferred_logs;
++  // Every commit and release through a view holds this lock, so a page is either free here or has
++  // its view watched.
++  std::lock_guard lock(watch_mutex_);
++  if (enable_invalidation_notifications) {
++    heaps_.va0000000.NoteWatchOfFreePagesLocked(physical_address, length);
++    ObservePhysicalHeapStep(PhysicalHeapStep::kFreePagesChecked);
++  }
++  heaps_.va0000000.EnableAccessCallbacksLocked(physical_address, length,
++                                               enable_invalidation_notifications,
++                                               enable_data_providers);
++  heaps_.vc0000000.EnableAccessCallbacksLocked(physical_address, length,
++                                               enable_invalidation_notifications,
++                                               enable_data_providers);
++  heaps_.ve0000000.EnableAccessCallbacksLocked(physical_address, length,
++                                               enable_invalidation_notifications,
++                                               enable_data_providers);
+ }
+ 
+ u32 GuestAddressSpace::SystemHeapAlloc(u32 size, u32 alignment, u32 system_heap_flags) {
+@@ -1900,6 +1920,10 @@ void SetPhysicalHeapObserverForTest(PhysicalHeapObserver observer) {
+   g_physical_heap_observer.store(observer, std::memory_order_release);
+ }
+ 
++void SetPhysicalHeapStepObserverForTest(PhysicalHeapStepObserver observer) {
++  g_physical_heap_step_observer.store(observer, std::memory_order_release);
++}
++
+ PhysicalHeap::PhysicalHeap() : parent_heap_(nullptr) {}
+ 
+ PhysicalHeap::~PhysicalHeap() = default;
+@@ -1922,6 +1946,87 @@ void PhysicalHeap::Initialize(kernel::GuestAddressSpace* memory, u8* membase, He
+   system_page_flags_.resize((system_page_count_ + 63) / 64);
+ }
+ 
++void PhysicalHeap::NoteWatchOfFreePagesLocked(u32 physical_address, u32 length) {
++  const u32 physical_size = parent_heap_->heap_size_;
++  if (length == 0 || physical_address >= physical_size) {
++    return;
++  }
++  const u32 last_address =
++      physical_address + std::min(length, physical_size - physical_address) - 1;
++  const u32 shift = parent_heap_->page_size_shift_;
++  std::lock_guard<std::recursive_mutex> parent_lock(parent_heap_->heap_mutex_);
++  for (u32 page = physical_address >> shift; page <= last_address >> shift; ++page) {
++    u64& watched = memory_->pages_watched_while_free_[page >> 6];
++    const u64 bit = u64{1} << (page & 63);
++    if (parent_heap_->page_table_[page].state & kMemoryAllocationCommit) {
++      // Only a commit made in the parent heap itself leaves a mark. The caller has a new copy now,
++      // which a later commit through a view must keep.
++      watched &= ~bit;
++    } else {
++      watched |= bit;
++    }
++  }
++}
++
++void PhysicalHeap::NotifyCommitLocked(u32 address, u32 size) {
++  std::vector<u64>& watched = memory_->pages_watched_while_free_;
++  const u32 shift = parent_heap_->page_size_shift_;
++  const u32 first_page = GetPhysicalAddress(address) >> shift;
++  const u32 end_page = first_page + (size >> shift);
++  std::vector<std::pair<u32, u32>> runs;
++  {
++    std::lock_guard<std::recursive_mutex> parent_lock(parent_heap_->heap_mutex_);
++    for (u32 page = first_page; page < end_page; ++page) {
++      const u64 bit = u64{1} << (page & 63);
++      if (watched[page >> 6] == 0) {
++        page |= 63;
++        continue;
++      }
++      if ((watched[page >> 6] & bit) == 0 ||
++          (parent_heap_->page_table_[page].state & kMemoryAllocationCommit) == 0) {
++        continue;
++      }
++      watched[page >> 6] &= ~bit;
++      if (!runs.empty() && runs.back().first + runs.back().second == page) {
++        ++runs.back().second;
++      } else {
++        runs.emplace_back(page, 1);
++      }
++    }
++  }
++  for (const auto& [page, count] : runs) {
++    TriggerCallbacksLocked(address + ((page - first_page) << shift), count << shift, true, true,
++                           true, true);
++  }
++}
++
++/**
++ * Notifies the commit of an allocation after its heap locks are released and before the watch lock
++ * is, so no other request, GPU write or release comes between them. Declare it between those locks.
++ */
++class PhysicalHeap::CommitNotice : public NonCopyable {
++ public:
++  explicit CommitNotice(PhysicalHeap& heap) : heap_(heap) {}
++
++  ~CommitNotice() {
++    if (size_ != 0) {
++      ObservePhysicalHeapStep(PhysicalHeapStep::kCommitted);
++      heap_.NotifyCommitLocked(address_, size_);
++    }
++  }
++
++  /** Sets the range the parent heap allocated. Its pages that are not committed stay marked. */
++  void Cover(u32 address, u32 size) {
++    address_ = address;
++    size_ = size;
++  }
++
++ private:
++  PhysicalHeap& heap_;
++  u32 address_ = 0;
++  u32 size_ = 0;
++};
++
+ bool PhysicalHeap::Alloc(u32 size, u32 alignment, u32 allocation_type, u32 protect, bool top_down,
+                          u32* out_address) {
+   *out_address = 0;
+@@ -1934,13 +2039,15 @@ bool PhysicalHeap::Alloc(u32 size, u32 alignment, u32 allocation_type, u32 prote
+ 
+   PendingScribble scribble(allocation_type, protect);
+   const DeferredLogScope deferred_logs;
+-  auto reconcile_lock = AcquireHostPageReconcileLock();
++  auto watch_lock = AcquireHostPageReconcileLock();
++  CommitNotice notice(*this);
+   std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+ 
+   // The parent heap allocation gives a physical address in the first 512MB.
+   u32 parent_heap_start = GetPhysicalAddress(heap_base_);
+   u32 parent_heap_end = GetPhysicalAddress(heap_base_ + (heap_size_ - 1));
+   u32 parent_address;
++  std::lock_guard<std::recursive_mutex> parent_lock(parent_heap_->heap_mutex_);
+   if (!parent_heap_->AllocRangeLocked(parent_heap_start, parent_heap_end, size, alignment,
+                                       allocation_type, protect, top_down, &parent_address)) {
+     DeferLog(rex::log::Level::kError,
+@@ -1949,6 +2056,7 @@ bool PhysicalHeap::Alloc(u32 size, u32 alignment, u32 allocation_type, u32 prote
+   }
+ 
+   u32 address = heap_base_ + parent_address - parent_heap_start;
++  notice.Cover(address, size);
+   if (!BaseHeap::AllocFixedLocked(
+           address, size, alignment,
+           allocation_type & ~static_cast<u32>(kernel::kMemoryAllocationTitle), protect)) {
+@@ -1970,7 +2078,8 @@ bool PhysicalHeap::AllocFixed(u32 base_address, u32 size, u32 alignment, u32 all
+ 
+   PendingScribble scribble(allocation_type, protect);
+   const DeferredLogScope deferred_logs;
+-  auto reconcile_lock = AcquireHostPageReconcileLock();
++  auto watch_lock = AcquireHostPageReconcileLock();
++  CommitNotice notice(*this);
+   std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+ 
+   // The parent heap allocation gives a physical address in the first 512MB.
+@@ -2004,6 +2113,7 @@ bool PhysicalHeap::AllocFixed(u32 base_address, u32 size, u32 alignment, u32 all
+   }
+ 
+   u32 address = heap_base_ + parent_base_address - GetPhysicalAddress(heap_base_);
++  notice.Cover(address, parent_size);
+   if (!BaseHeap::AllocFixedLocked(
+           address, size, page_size_,
+           allocation_type & ~static_cast<u32>(kernel::kMemoryAllocationTitle), protect)) {
+@@ -2029,7 +2139,8 @@ bool PhysicalHeap::AllocRange(u32 low_address, u32 high_address, u32 size, u32 a
+ 
+   PendingScribble scribble(allocation_type, protect);
+   const DeferredLogScope deferred_logs;
+-  auto reconcile_lock = AcquireHostPageReconcileLock();
++  auto watch_lock = AcquireHostPageReconcileLock();
++  CommitNotice notice(*this);
+   std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+ 
+   // The parent heap allocation gives a physical address in the first 512MB.
+@@ -2038,6 +2149,7 @@ bool PhysicalHeap::AllocRange(u32 low_address, u32 high_address, u32 size, u32 a
+   u32 parent_low_address = GetPhysicalAddress(low_address);
+   u32 parent_high_address = GetPhysicalAddress(high_address);
+   u32 parent_address;
++  std::lock_guard<std::recursive_mutex> parent_lock(parent_heap_->heap_mutex_);
+   if (!parent_heap_->AllocRangeLocked(parent_low_address, parent_high_address, size, alignment,
+                                       allocation_type, protect, top_down, &parent_address)) {
+     DeferLog(rex::log::Level::kError,
+@@ -2046,6 +2158,7 @@ bool PhysicalHeap::AllocRange(u32 low_address, u32 high_address, u32 size, u32 a
+   }
+ 
+   u32 address = heap_base_ + parent_address - GetPhysicalAddress(heap_base_);
++  notice.Cover(address, size);
+   if (!BaseHeap::AllocFixedLocked(
+           address, size, page_size_,
+           allocation_type & ~static_cast<u32>(kernel::kMemoryAllocationTitle), protect)) {
+@@ -2202,6 +2315,15 @@ void PhysicalHeap::ArmPendingWatchesLocked(u32 start_page_number, u32 end_page_n
+ void PhysicalHeap::EnableAccessCallbacks(u32 physical_address, u32 length,
+                                          bool enable_invalidation_notifications,
+                                          bool enable_data_providers) {
++  const DeferredLogScope deferred_logs;
++  std::lock_guard lock(memory_->watch_mutex_);
++  EnableAccessCallbacksLocked(physical_address, length, enable_invalidation_notifications,
++                              enable_data_providers);
++}
++
++void PhysicalHeap::EnableAccessCallbacksLocked(u32 physical_address, u32 length,
++                                               bool enable_invalidation_notifications,
++                                               bool enable_data_providers) {
+   REX_ASSERT(!enable_data_providers);
+   if (!enable_invalidation_notifications && !enable_data_providers) {
+     return;
+@@ -2234,8 +2356,6 @@ void PhysicalHeap::EnableAccessCallbacks(u32 physical_address, u32 length,
+                                                : rex::memory::PageAccess::kReadOnly;
+   u8* protect_base = membase_ + heap_base_;
+   u32 protect_system_page_first = UINT32_MAX;
+-  const DeferredLogScope deferred_logs;
+-  std::lock_guard lock(memory_->watch_mutex_);
+   for (u32 i = system_page_first; i <= system_page_last; ++i) {
+     SystemPageFlagsBlock& page_flags_block = system_page_flags_[i >> 6];
+     u64 page_flags_bit = static_cast<u64>(1) << (i & 63);
+@@ -2490,12 +2610,7 @@ bool PhysicalHeap::AnySystemPageFlag(u64 SystemPageFlagsBlock::* flags, u32 syst
+ }
+ 
+ std::unique_lock<rex::platform::RankedMutex> PhysicalHeap::AcquireHostPageReconcileLock() const {
+-  auto lock = BaseHeap::AcquireHostPageReconcileLock();
+-  if (!lock.owns_lock() && parent_heap_ &&
+-      parent_heap_->GetPageSize() < memory_->system_page_size_) {
+-    lock = std::unique_lock(memory_->watch_mutex_);
+-  }
+-  return lock;
++  return std::unique_lock(memory_->watch_mutex_);
+ }
+ 
+ bool PhysicalHeap::IsHostPageWriteWatched(u32 host_page_number) const {
+diff --git a/src/kernel/physical_heap_observer.h b/src/kernel/physical_heap_observer.h
+index 794ea1c2..14c7191c 100644
+--- a/src/kernel/physical_heap_observer.h
++++ b/src/kernel/physical_heap_observer.h
+@@ -10,6 +10,8 @@
+ 
+ #pragma once
+ 
++#include <rex/types.h>
++
+ namespace rex::kernel {
+ 
+ /** Called by a physical heap between the change to its parent heap and the change to itself. */
+@@ -23,4 +25,19 @@ using PhysicalHeapObserver = void (*)();
+  */
+ void SetPhysicalHeapObserverForTest(PhysicalHeapObserver observer);
+ 
++/** N3: steps between which another thread could slip in. */
++enum class PhysicalHeapStep : u8 {
++  kFreePagesChecked, /**< A watch request looked for free pages and has not watched the views. */
++  kCommitted,        /**< An allocation released the heap locks and has not notified its commit. */
++};
++
++using PhysicalHeapStepObserver = void (*)(PhysicalHeapStep step);
++
++/**
++ * Replaces the observer of the steps above, called without heap locks.
++ *
++ * @param observer The observer, or nullptr for none.
++ */
++void SetPhysicalHeapStepObserverForTest(PhysicalHeapStepObserver observer);
++
+ }  // namespace rex::kernel
+diff --git a/tests/unit/kernel/heap_allocation_test.cpp b/tests/unit/kernel/heap_allocation_test.cpp
+index 4dd1113e..cdf76958 100644
+--- a/tests/unit/kernel/heap_allocation_test.cpp
++++ b/tests/unit/kernel/heap_allocation_test.cpp
+@@ -10,18 +10,22 @@
+ 
+ #include "rex_test.h"
+ 
++#include <array>
+ #include <atomic>
+ #include <chrono>
+ #include <functional>
+ #include <future>
+ #include <thread>
+ #include <utility>
++#include <vector>
+ 
+ #include <rex/logging/log_category.h>
+ #include <rex/kernel/heap.h>
+ #include <rex/memory/virtual_memory.h>
+ #include <rex/utility.h>
+ 
++#include <catch2/generators/catch_generators.hpp>
++
+ #include "kernel/physical_heap_observer.h"
+ #include "test_memory.h"
+ 
+@@ -65,7 +69,7 @@ struct CompetingCall {
+ 
+ std::pair<u32, u32> StartFromInvalidation(void* context, u32 physical_address_start, u32 length,
+                                           bool) {
+-  static_cast<CompetingCall*>(context)->Start(kCallTimeout);
++  static_cast<CompetingCall*>(context)->Start(kHeldWindow);
+   return {physical_address_start, length};
+ }
+ 
+@@ -102,6 +106,22 @@ u32 AllocViewRange(rex::kernel::PhysicalHeap& view) {
+   return address;
+ }
+ 
++/** Calls a function at each step of the physical heaps. Outlives the threads that take them. */
++class StepObserverScope {
++ public:
++  explicit StepObserverScope(std::function<void(rex::kernel::PhysicalHeapStep)> observer) {
++    current_ = std::move(observer);
++    rex::kernel::SetPhysicalHeapStepObserverForTest(
++        [](rex::kernel::PhysicalHeapStep step) { current_(step); });
++  }
++  ~StepObserverScope() { rex::kernel::SetPhysicalHeapStepObserverForTest(nullptr); }
++  StepObserverScope(const StepObserverScope&) = delete;
++  StepObserverScope& operator=(const StepObserverScope&) = delete;
++
++ private:
++  static inline std::function<void(rex::kernel::PhysicalHeapStep)> current_;
++};
++
+ struct Invalidations {
+   u32 count = 0;
+   u32 start = 0;
+@@ -696,11 +716,8 @@ REX_TEST_CASE("Physical heap vE0000000 (4KB pages, write-combine)", "[kernel][ph
+   heap->Release(addr, nullptr);
+ }
+ 
+-REX_TEST_CASE("A physical view allocation made from a release callback stays committed",
++REX_TEST_CASE("A physical view allocation made during a release callback waits for the release",
+               "[kernel][physical]") {
+-  if (rex::memory::GetPageSize() > rex::kernel::kPageSize4KiB) {
+-    SKIP("Alloc waits for the watch lock that Release holds during the callbacks");
+-  }
+   auto& memory = GetTestMemory();
+   rex::kernel::PhysicalHeap& view = WriteCombinedView();
+   rex::kernel::BaseHeap& parent = *memory.GetPhysicalHeap();
+@@ -711,6 +728,7 @@ REX_TEST_CASE("A physical view allocation made from a release callback stays com
+     return view.Alloc(kViewRangeSize, rex::kernel::kPageSize4KiB, kViewReserveCommit,
+                       kViewReadWrite, true, &allocated);
+   });
++  // N3: an allocation holds the watch lock, as it did before on hosts with larger pages.
+   void* handle =
+       memory.RegisterPhysicalMemoryInvalidationCallback(StartFromInvalidation, &competing);
+   view.EnableAccessCallbacks(view.GetPhysicalAddress(released), kViewRangeSize, true, false);
+@@ -718,9 +736,8 @@ REX_TEST_CASE("A physical view allocation made from a release callback stays com
+   memory.UnregisterPhysicalMemoryInvalidationCallback(handle);
+ 
+   REQUIRE(release_result);
+-  REQUIRE(competing.finished_in_window);
+   REQUIRE(competing.Finish());
+-  CHECK(allocated != released);
++  CHECK_FALSE(competing.finished_in_window);
+   const rex::kernel::HeapAllocation view_info = QueryRegion(view, allocated);
+   CHECK((view_info.state & rex::kernel::kMemoryAllocationCommit) != 0);
+   CHECK(view_info.allocation_base == allocated);
+@@ -869,6 +886,289 @@ REX_TEST_CASE("A release invalidates an unwatched physical range", "[kernel][phy
+   CHECK(range.Seen().length == kViewRangeSize);
+ }
+ 
++REX_TEST_CASE("A commit invalidates only the pages that were watched while free",
++              "[kernel][physical]") {
++  if (rex::memory::GetPageSize() > rex::kernel::kPageSize4KiB) {
++    SKIP("The notifications cover whole host pages");
++  }
++  constexpr u32 kPage = rex::kernel::kPageSize4KiB;
++  auto& memory = GetTestMemory();
++  rex::kernel::PhysicalHeap& view = WriteCombinedView();
++  auto& cached = *static_cast<rex::kernel::PhysicalHeap*>(memory.LookupHeap(0xA0000000));
++  u32 cached_address = 0;
++  REQUIRE(cached.Alloc(kViewRangeSize, kViewRangeSize, kViewReserveCommit, kViewReadWrite, true,
++                       &cached_address));
++  const u32 physical = cached.GetPhysicalAddress(cached_address);
++  const bool other_view = GENERATE(false, true);
++  const u32 address = other_view ? 0xE0000000 + physical - 0x1000 : cached_address;
++  rex::kernel::PhysicalHeap& committed = other_view ? view : cached;
++  REQUIRE(committed.GetPhysicalAddress(address) == physical);
++  if (other_view) {
++    REQUIRE(cached.Release(cached_address));
++  } else {
++    REQUIRE(cached.Decommit(cached_address, kViewRangeSize));
++  }
++
++  struct Recorder {
++    std::array<std::pair<rex::kernel::BaseHeap*, u32>, 2> heaps;
++    std::vector<std::pair<u32, u32>> ranges;
++    std::vector<std::future<bool>> queries;
++    bool committed_and_unlocked = true;
++  } recorder{{{{&committed, address}, {memory.GetPhysicalHeap(), physical}}}, {}, {}};
++  void* handle = memory.RegisterPhysicalMemoryInvalidationCallback(
++      [](void* context, u32 start, u32 length, bool) {
++        auto& log = *static_cast<Recorder*>(context);
++        log.ranges.emplace_back(start, length);
++        // A query from another thread ends only when the lock of its heap is free. One that waits
++        // ends after this callback, so the recorder keeps it.
++        for (const auto& [heap, page] : log.heaps) {
++          log.queries.push_back(std::async(std::launch::async, [heap, page] {
++            rex::kernel::HeapAllocation info{};
++            return heap->QueryRegionInfo(page, &info) &&
++                   (info.state & rex::kernel::kMemoryAllocationCommit) != 0;
++          }));
++          log.committed_and_unlocked =
++              log.committed_and_unlocked &&
++              log.queries.back().wait_for(kCallTimeout) == std::future_status::ready &&
++              log.queries.back().get();
++        }
++        return std::pair<u32, u32>(start, length);
++      },
++      &recorder);
++  const rex::ScopeGuard cleanup([&] {
++    memory.UnregisterPhysicalMemoryInvalidationCallback(handle);
++    committed.Release(address);
++  });
++
++  // Repeated and partial requests count once for each page.
++  memory.EnablePhysicalMemoryAccessCallbacks(physical + 1, 1, true, false);
++  memory.EnablePhysicalMemoryAccessCallbacks(physical, kPage, true, false);
++  memory.EnablePhysicalMemoryAccessCallbacks(physical + 2 * kPage, 2 * kPage, true, false);
++  if (other_view) {
++    REQUIRE(committed.AllocFixed(address, kViewRangeSize, kPage,
++                                 rex::kernel::kMemoryAllocationReserve, kViewReadWrite));
++  }
++  CHECK(recorder.ranges.empty());
++
++  REQUIRE(committed.AllocFixed(address, kViewRangeSize, kPage,
++                               rex::kernel::kMemoryAllocationCommit, kViewReadWrite));
++  CHECK(recorder.ranges == std::vector<std::pair<u32, u32>>{{physical, kPage},
++                                                            {physical + 2 * kPage, 2 * kPage}});
++  CHECK(recorder.committed_and_unlocked);
++
++  // A second commit of the live pages keeps what the GPU may have written there.
++  recorder.ranges.clear();
++  REQUIRE(committed.AllocFixed(address, kViewRangeSize, kPage,
++                               rex::kernel::kMemoryAllocationCommit, kViewReadWrite));
++  CHECK(recorder.ranges.empty());
++}
++
++REX_TEST_CASE("An allocation that reuses pages watched while free invalidates them",
++              "[kernel][physical]") {
++  auto& memory = GetTestMemory();
++  rex::kernel::PhysicalHeap& view = WriteCombinedView();
++  const u32 released = AllocViewRange(view);
++  const u32 physical = view.GetPhysicalAddress(released);
++  REQUIRE(view.Release(released));
++  Invalidations invalidations;
++  void* handle =
++      memory.RegisterPhysicalMemoryInvalidationCallback(CountInvalidation, &invalidations);
++  memory.EnablePhysicalMemoryAccessCallbacks(physical, kViewRangeSize, true, false);
++
++  const bool in_range = GENERATE(false, true);
++  u32 address = 0;
++  const bool allocated =
++      in_range ? view.AllocRange(released, released + kViewRangeSize - 1, kViewRangeSize,
++                                 rex::kernel::kPageSize4KiB, kViewReserveCommit, kViewReadWrite,
++                                 true, &address)
++               : view.Alloc(kViewRangeSize, rex::kernel::kPageSize4KiB, kViewReserveCommit,
++                            kViewReadWrite, true, &address);
++  memory.UnregisterPhysicalMemoryInvalidationCallback(handle);
++  REQUIRE(allocated);
++  const rex::ScopeGuard cleanup([&] { view.Release(address); });
++  REQUIRE(address == released);
++  CHECK(invalidations.count == 1);
++  CHECK(invalidations.start == physical);
++  CHECK(invalidations.length == kViewRangeSize);
++}
++
++REX_TEST_CASE("A watch requested while a range is being freed is kept for its next commit",
++              "[kernel][physical]") {
++  auto& memory = GetTestMemory();
++  rex::kernel::PhysicalHeap& view = WriteCombinedView();
++  const bool decommit = GENERATE(false, true);
++  const u32 address = AllocViewRange(view);
++  const u32 physical = view.GetPhysicalAddress(address);
++
++  // The first notification starts a request and gives it time to look at the pages, which are
++  // still committed then.
++  struct Context {
++    u32 physical = 0;
++    std::promise<void> checked;
++    std::atomic<bool> was_checked{false};
++    bool checked_in_window = false;
++    std::future<void> request;
++    Invalidations later;
++  } context;
++  context.physical = physical;
++  const StepObserverScope steps([&context](rex::kernel::PhysicalHeapStep step) {
++    if (step == rex::kernel::PhysicalHeapStep::kFreePagesChecked &&
++        !context.was_checked.exchange(true)) {
++      context.checked.set_value();
++    }
++  });
++  void* handle = memory.RegisterPhysicalMemoryInvalidationCallback(
++      [](void* pointer, u32 start, u32 length, bool exact) {
++        auto& state = *static_cast<Context*>(pointer);
++        if (state.request.valid()) {
++          return CountInvalidation(&state.later, start, length, exact);
++        }
++        state.request = std::async(std::launch::async, [physical = state.physical] {
++          GetTestMemory().EnablePhysicalMemoryAccessCallbacks(physical, kViewRangeSize, true,
++                                                              false);
++        });
++        state.checked_in_window =
++            state.checked.get_future().wait_for(kHeldWindow) == std::future_status::ready;
++        return std::pair<u32, u32>(start, length);
++      },
++      &context);
++  const rex::ScopeGuard cleanup([&] {
++    memory.UnregisterPhysicalMemoryInvalidationCallback(handle);
++    view.Release(address);
++  });
++
++  REQUIRE((decommit ? view.Decommit(address, kViewRangeSize) : view.Release(address)));
++  REQUIRE(context.request.valid());
++  REQUIRE(context.request.wait_for(kCallTimeout) == std::future_status::ready);
++  CHECK_FALSE(context.checked_in_window);
++
++  REQUIRE(view.AllocFixed(address, kViewRangeSize, rex::kernel::kPageSize4KiB,
++                          decommit ? rex::kernel::kMemoryAllocationCommit : kViewReserveCommit,
++                          kViewReadWrite));
++  CHECK(context.later.count == 1);
++  CHECK(context.later.start == physical);
++  CHECK(context.later.length == kViewRangeSize);
++}
++
++REX_TEST_CASE("A commit notifies before the GPU can write its pages", "[kernel][physical]") {
++  auto& memory = GetTestMemory();
++  rex::kernel::PhysicalHeap& view = WriteCombinedView();
++  enum class Method { kAllocFixed, kAlloc, kAllocRange };
++  const Method method = GENERATE(Method::kAllocFixed, Method::kAlloc, Method::kAllocRange);
++  const u32 freed = AllocViewRange(view);
++  const u32 physical = view.GetPhysicalAddress(freed);
++  REQUIRE(view.Release(freed));
++
++  struct Listener {
++    u32 notifications = 0;
++    bool valid = false;  // Guarded by the watch lock, like the valid pages of the GPU.
++  } listener;
++  void* handle = memory.RegisterPhysicalMemoryInvalidationCallback(
++      [](void* pointer, u32 start, u32 length, bool) {
++        auto& state = *static_cast<Listener*>(pointer);
++        ++state.notifications;
++        state.valid = false;
++        return std::pair<u32, u32>(start, length);
++      },
++      &listener);
++  memory.EnablePhysicalMemoryAccessCallbacks(physical, kViewRangeSize, true, false);
++
++  CompetingCall gpu_write([&memory, &listener, physical] {
++    {
++      const auto lock = memory.LockWatches();
++      listener.valid = true;
++    }
++    memory.EnablePhysicalMemoryAccessCallbacks(physical, kViewRangeSize, true, false);
++    return true;
++  });
++  u32 address = freed;
++  bool allocated = false;
++  {
++    const StepObserverScope steps([&gpu_write](rex::kernel::PhysicalHeapStep step) {
++      if (step == rex::kernel::PhysicalHeapStep::kCommitted) {
++        gpu_write.Start(kHeldWindow);
++      }
++    });
++    constexpr u32 kPage = rex::kernel::kPageSize4KiB;
++    switch (method) {
++      case Method::kAllocFixed:
++        allocated =
++            view.AllocFixed(freed, kViewRangeSize, kPage, kViewReserveCommit, kViewReadWrite);
++        break;
++      case Method::kAlloc:
++        allocated = view.Alloc(kViewRangeSize, kPage, kViewReserveCommit, kViewReadWrite, true,
++                               &address);
++        break;
++      case Method::kAllocRange:
++        allocated = view.AllocRange(freed, freed + kViewRangeSize - 1, kViewRangeSize, kPage,
++                                    kViewReserveCommit, kViewReadWrite, true, &address);
++        break;
++    }
++    REQUIRE(gpu_write.Finish());
++  }
++  memory.UnregisterPhysicalMemoryInvalidationCallback(handle);
++  REQUIRE(allocated);
++  const rex::ScopeGuard cleanup([&] { view.Release(address); });
++  REQUIRE(address == freed);
++  CHECK_FALSE(gpu_write.finished_in_window);
++  CHECK(listener.notifications == 1);
++  CHECK(listener.valid);
++}
++
++REX_TEST_CASE("No commit leaves a page marked as watched while free", "[kernel][physical]") {
++  if (rex::memory::GetPageSize() > rex::kernel::kPageSize4KiB) {
++    SKIP("The notifications cover whole host pages");
++  }
++  constexpr u32 kPage = rex::kernel::kPageSize4KiB;
++  auto& memory = GetTestMemory();
++  rex::kernel::PhysicalHeap& view = WriteCombinedView();
++  rex::kernel::VirtualHeap& parent = *memory.GetPhysicalHeap();
++  u32 address = 0;
++  // Aligned to 64 KiB in physical memory, so the parent heap rounds its part up to that.
++  u32 cached_address = 0;
++  auto& cached = *static_cast<rex::kernel::PhysicalHeap*>(memory.LookupHeap(0xA0000000));
++  REQUIRE(cached.Alloc(kViewRangeSize, kViewRangeSize, kViewReserveCommit, kViewReadWrite, true,
++                       &cached_address));
++  const u32 physical = cached.GetPhysicalAddress(cached_address);
++  REQUIRE(cached.Release(cached_address));
++  address = 0xE0000000 + physical - 0x1000;
++  REQUIRE(view.GetPhysicalAddress(address) == physical);
++
++  Invalidations invalidations;
++  void* handle =
++      memory.RegisterPhysicalMemoryInvalidationCallback(CountInvalidation, &invalidations);
++  memory.EnablePhysicalMemoryAccessCallbacks(physical, kViewRangeSize, true, false);
++
++  const bool rounded = GENERATE(true, false);
++  if (rounded) {
++    REQUIRE(view.AllocFixed(address, kPage, kViewRangeSize, kViewReserveCommit, kViewReadWrite));
++    CHECK(invalidations.count == 1);
++    CHECK(invalidations.length == kViewRangeSize);
++  } else {
++    REQUIRE(
++        parent.AllocFixed(physical, kViewRangeSize, kPage, kViewReserveCommit, kViewReadWrite));
++  }
++  REQUIRE((QueryRegion(parent, physical + kPage).state & rex::kernel::kMemoryAllocationCommit) !=
++          0);
++
++  // The GPU writes the live pages, and a later commit of the view must not discard that.
++  memory.EnablePhysicalMemoryAccessCallbacks(physical, kViewRangeSize, true, false);
++  invalidations = {};
++  const u32 first = rounded ? address + kPage : address;
++  const u32 size = rounded ? kViewRangeSize - kPage : kViewRangeSize;
++  const bool committed =
++      view.AllocFixed(first, size, kPage, rex::kernel::kMemoryAllocationCommit, kViewReadWrite);
++  const u32 discarded = invalidations.count;
++  memory.UnregisterPhysicalMemoryInvalidationCallback(handle);
++  if (committed && rounded) {
++    // Its pages belong to one region of the parent heap, which the other release frees.
++    CHECK(view.BaseHeap::Release(first, nullptr));
++  }
++  CHECK(view.Release(address));
++  REQUIRE(committed);
++  CHECK(discarded == 0);
++}
++
+ REX_TEST_CASE("A protect to read write keeps the other watched host pages of its page read only",
+               "[kernel][physical]") {
+   CachedViewRange range;

@@ -1,0 +1,323 @@
+Report the ring read pointer before the last buffer of the ring can signal completion.
+
+The command processor stored the read pointer write back after it had executed the
+whole ring. A guest that saw the ring's final fence could free that memory and reuse
+it before the store. N3 does so when it replaces its first Direct3D device: the late
+store overwrote the position export of the shader that draws the videos, which then
+rendered black. The GPU fetches the whole ring before it runs the last buffer, so the
+store now comes first and is not repeated.
+
+It is right only for a ring laid out as N3's is. It assumes:
+- the fence the title takes as the end of its work is in the ring's last indirect buffer;
+- nothing follows the call of that buffer in the ring. Packets after it, NOP padding included, make
+  one more write back follow the buffer, as without the patch;
+- indirect buffers are outside the ring: the whole ring is reported as read while the last buffer
+  still runs, so a buffer inside it could be overwritten under the command processor;
+- no wait in the last buffer depends on an intermediate read pointer value: the end of the ring is
+  already reported when the buffer starts, and nothing else is until it ends.
+
+Applies to rexglue-sdk v0.15.0 (0a5135fadf3befbf7782a7417cef68c730c5b443).
+
+diff --git a/src/gpu/xenos/command_processor.cpp b/src/gpu/xenos/command_processor.cpp
+index f37f346f..3ea0ce98 100644
+--- a/src/gpu/xenos/command_processor.cpp
++++ b/src/gpu/xenos/command_processor.cpp
+@@ -363,7 +363,11 @@ void CommandProcessor::WorkerThreadMain() {
+     }
+     read_ptr_index_ = ExecutePrimaryBuffer(read_ptr_index_, write_ptr_index);
+ 
+-    PublishReadPointer(read_ptr_index_);
++    // A guest may reuse the write back once the ring's last signal reaches it, so none is stored
++    // twice for the same position.
++    if (read_ptr_published_ != read_ptr_index_) {
++      PublishReadPointer(read_ptr_index_);
++    }
+   }
+ 
+   RunPendingFns();
+@@ -1050,6 +1054,11 @@ bool CommandProcessor::ExecutePacketType3_INDIRECT_BUFFER(memory::RingBuffer* re
+   u32 list_length = reader->ReadAndSwap<u32>();
+   REX_ASSERT((list_length & ~0xFFFFF) == 0);
+   list_length &= 0xFFFFF;
++  // The GPU has fetched the whole ring once it reads the last packet, and reports that before the
++  // buffer it calls can signal completion.
++  if (reader == primary_reader_ && !reader->GetReadCount() && read_ptr_writeback_ptr_) {
++    PublishReadPointer(static_cast<u32>(reader->GetReadOffset() / sizeof(u32)));
++  }
+   ExecuteIndirectBuffer(GPUToCPU(list_ptr), list_length);
+   return true;
+ }
+@@ -1126,7 +1135,9 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+     if (!matched) {
+       // The guest may wait for ring space before it writes what this packet waits on. A wait in an
+       // indirect buffer publishes only up to the primary packet that started the buffer.
+-      if (attempts == 0 && primary_reader_ != nullptr) {
++      // A buffer called by the last ring packet already has the later position written back.
++      if (attempts == 0 && primary_reader_ != nullptr &&
++          (reader == primary_reader_ || primary_reader_->GetReadCount())) {
+         PublishReadPointer(reader == primary_reader_
+                                ? static_cast<u32>(reader->GetReadOffset() / sizeof(u32))
+                                : primary_packet_start_);
+diff --git a/tests/unit/CMakeLists.txt b/tests/unit/CMakeLists.txt
+index 391f02b2..7aefeb27 100644
+--- a/tests/unit/CMakeLists.txt
++++ b/tests/unit/CMakeLists.txt
+@@ -27,6 +27,7 @@ add_executable(
+   base/bit_cast_copy_test.cpp
+   gpu/null_command_processor_test.cpp
+   gpu/fence_endianness_test.cpp
++  gpu/read_pointer_writeback_test.cpp
+   gpu/graphics_system_test.cpp
+   gpu/packet_header_test.cpp
+   gpu/texture_info_test.cpp
+diff --git a/tests/unit/gpu/read_pointer_writeback_test.cpp b/tests/unit/gpu/read_pointer_writeback_test.cpp
+new file mode 100644
+index 00000000..2fd0d548
+--- /dev/null
++++ b/tests/unit/gpu/read_pointer_writeback_test.cpp
+@@ -0,0 +1,245 @@
++/**
++ * @file        tests/unit/gpu/read_pointer_writeback_test.cpp
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#include "rex_test.h"
++
++#include <atomic>
++#include <chrono>
++#include <thread>
++#include <vector>
++
++#include <catch2/generators/catch_generators.hpp>
++
++#include <rex/xenos/format.h>
++#include <rex/xenos/packet.h>
++
++#include "fake_driver_context.h"
++#include "fake_title_context.h"
++#include "gpu/xenos/null/null_xenos_graphics_driver.h"
++#include "test_memory.h"
++
++// A guest that waits for the fence at the end of its ring takes the GPU as done, and may free the
++// write back and reuse the memory. The command processor must not store there after that fence.
++
++namespace {
++
++constexpr rex::u32 kWritePointerRegister = 0x01C5;
++constexpr rex::u32 kFence = 0x12345678;
++constexpr rex::u32 kRingWords = 1024;
++constexpr rex::u32 kNotWritten = 0xFFFFFFFF;
++constexpr auto kBound = std::chrono::seconds(5);
++
++// Where the call into the last buffer starts: at the front of the ring, across its end and
++// ending exactly on it.
++#define RING_STARTS rex::u32{0}, kRingWords - 1, kRingWords - 3
++
++// A base, so the memory is fresh before the members below take it.
++struct FreshMemory {
++  FreshMemory() { rex::test::ReleaseTestMemory(); }
++  ~FreshMemory() { rex::test::ReleaseTestMemory(); }
++};
++
++/** The title's physical memory, counting the reads of one word: the second read of a word the
++ * command processor waits on comes after all it does on finding the wait unmet. */
++class CountingMemory final : public rex::IPhysicalMemory {
++ public:
++  explicit CountingMemory(rex::IPhysicalMemory& memory) : memory_(memory) {}
++
++  rex::Result<void> CopyFromPhysical(rex::u32 address, std::span<std::byte> out) override {
++    return memory_.CopyFromPhysical(address, out);
++  }
++  rex::Result<void> CopyToPhysical(rex::u32 address, std::span<const std::byte> data) override {
++    return memory_.CopyToPhysical(address, data);
++  }
++  rex::Result<std::span<const std::byte>> GetReadOnlyPhysicalSpan(
++      rex::PhysicalRange range) override {
++    return memory_.GetReadOnlyPhysicalSpan(range);
++  }
++  rex::Result<std::span<std::byte>> GetWritablePhysicalSpan(rex::PhysicalRange range) override {
++    return memory_.GetWritablePhysicalSpan(range);
++  }
++  rex::Result<void> StoreRelease32(rex::u32 address, rex::u32 value) override {
++    return memory_.StoreRelease32(address, value);
++  }
++  rex::Result<rex::u32> LoadAcquire32(rex::u32 address) override {
++    auto value = memory_.LoadAcquire32(address);
++    if (address == counted.load()) {
++      reads.fetch_add(1);
++    }
++    return value;
++  }
++
++  std::atomic<rex::u32> counted{kNotWritten};
++  std::atomic<rex::u32> reads{0};
++
++ private:
++  rex::IPhysicalMemory& memory_;
++};
++
++struct Ring : FreshMemory {
++  ~Ring() {
++    driver.DetachTitle();
++    driver.Shutdown();
++  }
++
++  void Start() {
++    REQUIRE(driver.Initialize(context));
++    REQUIRE(driver.AttachTitle(rex::TitleInfo{}, counting, title, title));
++    const rex::u32 block = memory.SystemHeapAlloc(0x4000, 0x1000, rex::kernel::kSystemHeapPhysical);
++    REQUIRE(block != 0);
++    ring = memory.GetPhysicalAddress(block);
++    writeback = ring + 0x1000;
++    fence = ring + 0x1040;
++    poll = ring + 0x1080;
++    marker = ring + 0x10C0;
++    buffer = ring + 0x2000;
++    Set(fence, 0);
++    Set(poll, 0);
++    driver.InitializeRingBuffer(ring, 9);
++    REQUIRE(Report(writeback, 0));
++  }
++
++  void Put(rex::u32 physical, const std::vector<rex::u32>& words) {
++    for (rex::u32 i = 0; i < words.size(); ++i) {
++      *memory.TranslatePhysical<be_u32*>(physical + i * 4) = words[i];
++    }
++  }
++
++  void Set(rex::u32 physical, rex::u32 value) {
++    memory.TranslatePhysical<be_u32*>(physical)->Store(value, std::memory_order_release);
++  }
++
++  rex::u32 Get(rex::u32 physical) {
++    return memory.TranslatePhysical<const be_u32*>(physical)->Load(std::memory_order_acquire);
++  }
++
++  bool WaitFor(rex::u32 physical, rex::u32 value) {
++    const auto deadline = std::chrono::steady_clock::now() + kBound;
++    while (Get(physical) != value && std::chrono::steady_clock::now() < deadline) {
++      std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++    return Get(physical) == value;
++  }
++
++  /** Makes this word the write back and waits for the read pointer in it. The command processor
++   * takes the request between two runs of the ring, so the last run is over by then. */
++  bool Report(rex::u32 physical, rex::u32 read_index) {
++    Set(physical, kNotWritten);
++    driver.EnableReadPointerWriteBack(physical, 6);
++    return WaitFor(physical, read_index);
++  }
++
++  /** Reads the ring up to this word with packets that do nothing. */
++  void Skip(rex::u32 words) {
++    if (!words) {
++      return;
++    }
++    Put(ring, std::vector<rex::u32>(words, rex::xenos::BuildPacketType2()));
++    driver.WriteRegister(kWritePointerRegister, words);
++    REQUIRE(Report(marker, words));
++    REQUIRE(Report(writeback, words));
++  }
++
++  /** Calls a buffer with these packets as the only new packet of the ring, and returns the read
++   * pointer past the call. */
++  rex::u32 CallBuffer(rex::u32 start, const std::vector<rex::u32>& packets) {
++    Put(buffer, packets);
++    const std::vector<rex::u32> call = {
++        rex::xenos::BuildPacketType3(rex::xenos::PM4_INDIRECT_BUFFER, 2), buffer,
++        static_cast<rex::u32>(packets.size())};
++    for (rex::u32 i = 0; i < call.size(); ++i) {
++      Put(ring + (start + i) % kRingWords * 4, {call[i]});
++    }
++    const auto end = static_cast<rex::u32>((start + call.size()) % kRingWords);
++    driver.WriteRegister(kWritePointerRegister, end);
++    return end;
++  }
++
++  std::vector<rex::u32> Fence() {
++    return {rex::xenos::BuildPacketType3(rex::xenos::PM4_EVENT_WRITE_SHD, 3), 0,
++            fence | static_cast<rex::u32>(rex::xenos::Endian::k8in32), kFence};
++  }
++
++  rex::kernel::GuestAddressSpace& memory = rex::test::GetTestMemory();
++  rex::test::FakeTitleContext title{memory};
++  CountingMemory counting{title};
++  rex::test::FakeDriverContext context;
++  rex::gpu::null::NullXenosGraphicsDriver driver;
++  rex::u32 ring = 0, writeback = 0, fence = 0, poll = 0, marker = 0, buffer = 0;
++};
++
++}  // namespace
++
++REX_TEST_CASE_METHOD(Ring, "no read pointer write back follows the fence that ends the ring",
++                     "[gpu]") {
++  const rex::u32 start = GENERATE(RING_STARTS);
++  CAPTURE(start);
++  Start();
++  Skip(start);
++  const size_t before = title.GetStores().size();
++  const rex::u32 end = CallBuffer(start, Fence());
++  REQUIRE(WaitFor(fence, kFence));
++  REQUIRE(Report(marker, end));
++
++  const auto stores = title.GetStores();
++  size_t fence_store = stores.size();
++  for (size_t i = before; i < stores.size(); ++i) {
++    if (stores[i].address == fence) {
++      fence_store = i;
++    }
++  }
++  REQUIRE(fence_store < stores.size());
++  REQUIRE(fence_store != 0);
++  CHECK(stores[fence_store - 1].address == writeback);
++  CHECK(stores[fence_store - 1].value == end);
++  for (size_t i = fence_store + 1; i < stores.size(); ++i) {
++    CHECK(stores[i].address != writeback);
++  }
++}
++
++REX_TEST_CASE_METHOD(Ring, "a wait in the last buffer does not move the write back backwards",
++                     "[gpu]") {
++  const rex::u32 start = GENERATE(RING_STARTS);
++  CAPTURE(start);
++  Start();
++  Skip(start);
++  std::vector<rex::u32> packets = {
++      rex::xenos::BuildPacketType3(rex::xenos::PM4_WAIT_REG_MEM, 5),
++      0x13,
++      poll | static_cast<rex::u32>(rex::xenos::Endian::k8in32),
++      1,
++      0xFFFFFFFF,
++      0};
++  const auto signal = Fence();
++  packets.insert(packets.end(), signal.begin(), signal.end());
++  counting.counted = poll;
++  const size_t before = title.GetStores().size();
++  const rex::u32 end = CallBuffer(start, packets);
++
++  // The whole ring is fetched, so the guest sees all of it as read while the buffer waits.
++  const auto deadline = std::chrono::steady_clock::now() + kBound;
++  while (counting.reads < 2 && std::chrono::steady_clock::now() < deadline) {
++    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++  }
++  REQUIRE(counting.reads >= 2);
++  CHECK(Get(writeback) == end);
++  Set(poll, 1);
++  REQUIRE(WaitFor(fence, kFence));
++  REQUIRE(Report(marker, end));
++
++  // Positions count from the start of the call, so the ring's end does not reorder them.
++  const auto stores = title.GetStores();
++  rex::u32 last = 0;
++  for (size_t i = before; i < stores.size(); ++i) {
++    if (stores[i].address == writeback) {
++      const rex::u32 position = (stores[i].value - start) % kRingWords;
++      CHECK(position >= last);
++      last = position;
++    }
++  }
++  CHECK(last == 3);
++}

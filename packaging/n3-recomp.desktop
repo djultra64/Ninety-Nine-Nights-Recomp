@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ninety-Nine Nights Recomp
+Comment=Play Ninety-Nine Nights from your Xbox 360 disc backup
+Exec=N3
+Icon=n3-recomp
+Terminal=false
+Categories=Game;ActionGame;
+StartupNotify=false

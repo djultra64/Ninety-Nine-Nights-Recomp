@@ -1,0 +1,49 @@
+# Applies only to default.xex SHA-256
+# 0fe8973b6ff45d3f8bd03a51a8c0d8cdf278b3d43e793497777e075f4e94a804.
+# Validate using tools/xex_identity.py before any generation or launch.
+[functions]
+
+# Target of direct branch 0x8254698C. The preceding routine ends with a
+# separate tail branch, while this entry contains real PPC control flow.
+"0x8253F950" = {}
+
+# Runtime indirect dispatch; verified PPC entry also appears in a data table.
+"0x82588FF8" = {}
+
+# Runtime indirect dispatch; verified PPC entry appears at .rdata 0x82038A74.
+"0x8253ED08" = {}
+
+# Indirect dispatch observed while opening a menu. Begins at the end of the
+# PDATA extent for 0x8215AFD8; pointer is present in table at 0x82049EF4.
+"0x8215B150" = {}
+
+# The frame driver has set this frame's deadline; r31 is its clock. Its present
+# leaves at once when the engine paces the frame.
+[[midasm_hook]]
+address = 0x82240488
+name = "N3ObserveFrameClock"
+registers = ["r31"]
+
+# The measurement mode takes the existing frame-driver branch past the wait.
+# The wait loads its clock from 8(r26): a frame it will not wait for, or waits
+# for on another clock, was not paced.
+[[midasm_hook]]
+address = 0x822407D8
+name = "N3SkipFrameWait"
+registers = ["r26"]
+jump_address_on_true = 0x82240824
+
+# The engine wait found its deadline ahead (r11 is its clock, r3 the deadline)
+# and is about to spin until it: sleep most of that first.
+[[midasm_hook]]
+address = 0x82240808
+name = "N3SleepBeforeDeadline"
+registers = ["r3"]
+
+# First interval load selects whether to emit VBlank synchronization commands;
+# r31 is the device.
+[[midasm_hook]]
+address = 0x823AA3C4
+name = "N3SelectPresentInterval"
+registers = ["r10", "r31"]
+after_instruction = true

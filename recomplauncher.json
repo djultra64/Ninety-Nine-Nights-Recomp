@@ -1,0 +1,51 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Ninety-Nine Nights Recomp",
+  "repo": "djultra64/Ninety-Nine-Nights-Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your Ninety-Nine Nights Xbox 360 ISO or extracted folder",
+      "help": "Use an unmodified disc with media ID 5D48689C. For a folder, select the one containing default.xex and data. Allow 6 GiB of free space.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "ids": ["4D5307DB"] },
+      "dumps": [{ "name": "5D48689C", "size": 7834894336, "crc32": "21747a13" }]
+    }
+  ],
+  "prepare": {
+    "program": ["N3.exe", "Ninety-Nine-Nights-Recomp-linux-x86_64.AppImage", "N3"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Verifying your disc and preparing Ninety-Nine Nights",
+    "keeps_copy": true,
+    "done": [
+      "{data}/game/.n3-ready",
+      "{data}/game/default.xex",
+      "{data}/game/data/Menu/uioption.uitb"
+    ]
+  },
+  "start": { "program": ["N3.exe", "Ninety-Nine-Nights-Recomp-linux-x86_64.AppImage", "N3"] },
+  "saves": ["{data}/user"],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "saves": [{ "path": "{data}/user" }],
+    "logs": [{ "path": "{data}/logs" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves and Settings", "open": "saves" },
+    { "id": "logs", "label": "Open Logs", "open": "logs" }
+  ],
+  "system": {
+    "windows": { "version": "10.0.18362", "graphics": { "d3d12": "11_0" } },
+    "linux": { "glibc": "2.38", "graphics": { "vulkan": "1.3" } },
+    "minimum": { "cpu": "64-bit x86 processor with x86-64-v2 support", "storage": "6 GiB for the installed game, plus room for caches" },
+    "notes": "Use a current graphics driver. Linux requires GLIBCXX_3.4.32. A controller is recommended. Combat runs at the original 40 updates per second."
+  },
+  "exit_codes": {
+    "2": "Check the launch options. Run N3 --help for the supported arguments.",
+    "20": "Run Easy Setup with an unmodified Xbox 360 disc or the complete extracted game folder.",
+    "21": "Check your library permissions, free space and installation files. Close any other copy first.",
+    "75": "Close the other running instance of Ninety-Nine Nights and try again."
+  }
+}

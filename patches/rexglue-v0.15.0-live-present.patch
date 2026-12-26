@@ -1,0 +1,927 @@
+diff --git a/docs/site/pages/devices/graphics.md b/docs/site/pages/devices/graphics.md
+index ad4b5c69..e0f707f5 100644
+--- a/docs/site/pages/devices/graphics.md
++++ b/docs/site/pages/devices/graphics.md
+@@ -30,7 +30,8 @@ These settings change the picture and the frame rate. See [gpu](../reference/cva
+ 
+ - `gpu.resolution_scale_x` and `gpu.resolution_scale_y` multiply the resolution that the game draws at.
+ - `gpu.anisotropic_override` sets the anisotropic filter in place of the choice of the game.
+-- `gpu.vsync` makes each present wait for the vertical blank of the display.
++- `gpu.vsync` paces the vblank that the game sees. Presents do not follow it.
++- `gpu.present_allow_tearing` allows presents that may tear. Without it, Vulkan uses mailbox or FIFO and Direct3D 12 presents without the tearing flag. A change applies on the next present.
+ - `gpu.frame_limit` limits the presents per second.
+ - `gpu.vblank_rate` sets the rate of the vblank that the game sees. It has no effect while `gpu.vsync` is off (see [Threads](#threads)).
+ - `gpu.xenos.present_aspect` sets the aspect ratio of the presented image in place of that of the video mode. A change applies on the next frame.
+diff --git a/docs/site/pages/reference/cvars.md b/docs/site/pages/reference/cvars.md
+index 5569c364..5a89656b 100644
+--- a/docs/site/pages/reference/cvars.md
++++ b/docs/site/pages/reference/cvars.md
+@@ -174,7 +174,8 @@ Every program has these settings. Declared by [`GraphicsSettings`](../devices/gr
+ | Name | Type | Default | Restriction | Meaning |
+ |---|---|---|---|---|
+ | `gpu.driver` | `string` | `"any"` | init only | `d3d12`, `vulkan`, `null`, `none` or `any`. `any` is `d3d12` on Windows and `vulkan` elsewhere. `null` runs the graphics commands of the game and shows no picture. `none` fails in an app that requires graphics, such as a `TitleApp`. |
+-| `gpu.vsync` | `bool` | `true` |  | Wait for vblank when presenting. Vulkan then presents with mailbox, else immediate, and uses FIFO only when both are disallowed. D3D12 waits for vblank. |
++| `gpu.vsync` | `bool` | `true` |  | Deliver the guest vblank at its refresh rate, otherwise about every millisecond. Presenting follows `gpu.present_allow_tearing` instead. |
++| `gpu.present_allow_tearing` | `bool` | `true` |  | Allow presents that may tear. Vulkan then takes the first allowed of immediate, mailbox, relaxed FIFO and FIFO, otherwise mailbox or FIFO. D3D12 never waits, and sets the DXGI tearing flag only when this is on. Applies to the next present. |
+ | `gpu.frame_limit` | `f64` | `0.0` |  | Most presents per second. When 0, there is no limit. 0.0 to 1000.0. |
+ | `gpu.vblank_rate` | `f64` | `0.0` |  | Guest vblank rate in Hz. When 0, it is the refresh rate of the video mode. A game that presents on vblank is capped to this rate, and the refresh rate the game reads does not change. Ignored when `gpu.vsync` is off. 0.0 to 1000.0, and a value above 0 and below 1.0 counts as 1.0. |
+ | `gpu.resolution_scale_x` | `i32` | `1` | requires restart | Horizontal draw resolution scale. 1 to 8. |
+@@ -268,9 +269,9 @@ These settings exist while the Vulkan driver is initialized. Declared by `Vulkan
+ | `gpu.vulkan.prefer_fill_mode_non_solid` | `bool` | `true` | init only | When selecting a device automatically, prefer devices that support fillModeNonSolid. |
+ | `gpu.vulkan.require_geometry_shader` | `bool` | `true` | init only | Require geometryShader support. Turn it off to allow the fallback primitive emulation paths. |
+ | `gpu.vulkan.require_fill_mode_non_solid` | `bool` | `true` | init only | Require fillModeNonSolid support. Turn it off to fall back to solid fill for line and point polygon modes. |
+-| `gpu.vulkan.allow_present_mode_immediate` | `bool` | `true` |  | Allow the immediate present mode, which does not wait for vsync and can tear. With `gpu.vsync` on, it is used when mailbox is unavailable. Turn off this setting and `gpu.vulkan.allow_present_mode_mailbox` to present with FIFO. |
++| `gpu.vulkan.allow_present_mode_immediate` | `bool` | `true` |  | Allow the immediate present mode, which does not wait for vsync and can tear. Used only with `gpu.present_allow_tearing`. |
+ | `gpu.vulkan.allow_present_mode_mailbox` | `bool` | `true` |  | Allow the mailbox present mode, which gives triple buffering. |
+-| `gpu.vulkan.allow_present_mode_fifo_relaxed` | `bool` | `true` |  | Allow the FIFO relaxed present mode. |
++| `gpu.vulkan.allow_present_mode_fifo_relaxed` | `bool` | `true` |  | Allow the FIFO relaxed present mode, which can tear. Used only with `gpu.present_allow_tearing`. |
+ | `gpu.vulkan.pipeline_creation_threads` | `i32` | `-1` | requires restart | Pipeline creation threads. When -1, the driver chooses the count. -1 to 32. |
+ 
+ #### Vulkan Readback
+diff --git a/include/rex/gpu/graphics_system.h b/include/rex/gpu/graphics_system.h
+index 47adebb0..b92a6e76 100644
+--- a/include/rex/gpu/graphics_system.h
++++ b/include/rex/gpu/graphics_system.h
+@@ -36,7 +36,12 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
+       "driver in an app that does not require one, or any for d3d12 on Windows and vulkan "
+       "elsewhere",
+       kInitOnly);
+-  REX_SETTING(bool, vsync, true, "Wait for vertical blank when presenting");
++  REX_SETTING(bool, vsync, true,
++              "Deliver the guest vblank at its refresh rate, otherwise about every millisecond. "
++              "Host presentation follows gpu.present_allow_tearing instead");
++  REX_SETTING(bool, present_allow_tearing, true,
++              "Allow presents that may tear. Denying it keeps mailbox or FIFO on Vulkan and drops "
++              "the DXGI tearing flag. Applies to the next present");
+   REX_SETTING(f64, frame_limit, 0.0, "Most presents per second, 0 for no limit",
+               Range{0.0, 1000.0});
+   REX_SETTING(f64, vblank_rate, 0.0,
+diff --git a/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp b/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
+index 7be20116..484a1ea2 100644
+--- a/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
++++ b/src/gpu/xenos/host/d3d12/d3d12_presenter.cpp
+@@ -41,8 +41,8 @@ namespace shaders {
+ 
+ namespace {
+ 
+-PresentSync ChooseConnectionPresentSync(bool vsync, bool tearing_supported) {
+-  const PresentSync sync = ChoosePresentSync(vsync, tearing_supported);
++PresentSync ChooseConnectionPresentSync(bool tearing_permitted, bool tearing_supported) {
++  const PresentSync sync = ChoosePresentSync(tearing_permitted, tearing_supported);
+ #ifdef REXGLUE_ENABLE_PERF_COUNTERS
+   rex::platform::SetRunInfo("sync_interval", std::to_string(sync.sync_interval));
+   rex::platform::SetRunInfo("tearing", sync.allow_tearing ? "1" : "0");
+@@ -81,7 +81,7 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(gpu::Surface& ne
+     if (was_paintable && paint_context_.swap_chain_width == new_swap_chain_width &&
+         paint_context_.swap_chain_height == new_swap_chain_height) {
+       is_vsync_implicit_out = IsVsyncImplicit(ChooseConnectionPresentSync(
+-          GetPaintConnectionVsync(), paint_context_.swap_chain_allows_tearing));
++          IsPresentTearingPermitted(), paint_context_.swap_chain_allows_tearing));
+       return SurfacePaintConnectResult::kSuccessUnchanged;
+     }
+     paint_context_.AwaitSwapChainUsageCompletion();
+@@ -196,7 +196,7 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(gpu::Surface& ne
+   }
+ 
+   is_vsync_implicit_out = IsVsyncImplicit(ChooseConnectionPresentSync(
+-      GetPaintConnectionVsync(), paint_context_.swap_chain_allows_tearing));
++      IsPresentTearingPermitted(), paint_context_.swap_chain_allows_tearing));
+   return SurfacePaintConnectResult::kSuccess;
+ }
+ 
+@@ -546,8 +546,9 @@ Presenter::PaintResult D3D12Presenter::DriverPaintAndPresent(bool execute_ui_dra
+     ui_submission_tracker_.NextSubmission();
+   }
+   paint_context_.paint_submission_tracker.NextSubmission();
++  // The swap chain keeps its tearing flag, so each present reads the permission.
+   const PresentSync present_sync =
+-      ChoosePresentSync(GetPaintConnectionVsync(), paint_context_.swap_chain_allows_tearing);
++      ChoosePresentSync(IsPresentTearingPermitted(), paint_context_.swap_chain_allows_tearing);
+   UINT present_flags = 0;
+   if (present_sync.sync_interval == 0) {
+     present_flags =
+diff --git a/src/gpu/xenos/host/present_policy.h b/src/gpu/xenos/host/present_policy.h
+index 58299893..0f5db939 100644
+--- a/src/gpu/xenos/host/present_policy.h
++++ b/src/gpu/xenos/host/present_policy.h
+@@ -14,6 +14,7 @@
+ #include <charconv>
+ #include <chrono>
+ #include <condition_variable>
++#include <initializer_list>
+ #include <mutex>
+ #include <string_view>
+ 
+@@ -31,11 +32,14 @@ struct PresentSync {
+ };
+ 
+ /**
+- * @return Sync interval 1 without tearing for vsync, otherwise interval 0 with tearing when the
+- * swap chain allows it.
++ * N3: presents never wait here. The title and the guest vblank set the pace, and denying tearing
++ * lets the compositor or the flip queue pick the frame.
++ *
++ * @param tearing_permitted The current gpu.present_allow_tearing.
++ * @param tearing_supported True when the swap chain was created with the tearing flag.
+  */
+-constexpr PresentSync ChoosePresentSync(bool vsync, bool tearing_supported) {
+-  return vsync ? PresentSync{1, false} : PresentSync{0, tearing_supported};
++constexpr PresentSync ChoosePresentSync(bool tearing_permitted, bool tearing_supported) {
++  return PresentSync{0, tearing_permitted && tearing_supported};
+ }
+ 
+ /** Reports whether a present with this sync choice waits for the vertical blank. */
+@@ -43,11 +47,12 @@ constexpr bool IsVsyncImplicit(const PresentSync& sync) {
+   return sync.sync_interval != 0;
+ }
+ 
+-/** Reports whether a connection made for one vsync value no longer matches the requested value. */
+-constexpr bool IsPaintConnectionVsyncStale(bool connected_vsync, bool requested_vsync) {
+-  return connected_vsync != requested_vsync;
++/** Reports whether a connection keeps permissions that are no longer the requested ones. */
++constexpr bool IsPaintConnectionStale(u32 connected_permissions, u32 requested_permissions) {
++  return connected_permissions != requested_permissions;
+ }
+ 
++/** In order of preference. */
+ enum class VulkanPresentMode : u8 {
+   kImmediate,
+   kMailbox,
+@@ -55,7 +60,11 @@ enum class VulkanPresentMode : u8 {
+   kFifo,
+ };
+ 
+-/** Which non FIFO modes the surface and the cvars allow. */
++constexpr u32 VulkanPresentModeBit(VulkanPresentMode mode) {
++  return static_cast<u32>(1) << static_cast<u32>(mode);
++}
++
++/** Which non FIFO modes the gpu.vulkan settings allow. */
+ struct VulkanPresentModeSupport {
+   bool immediate;
+   bool mailbox;
+@@ -63,28 +72,35 @@ struct VulkanPresentModeSupport {
+ };
+ 
+ /**
+- * @return For vsync, the first allowed of mailbox and immediate, otherwise FIFO. Without vsync,
+- * the first allowed of immediate, mailbox and relaxed FIFO, and FIFO when none is allowed.
++ * @return The bits of the modes a swapchain may be created with besides FIFO, which is always
++ * allowed. Immediate and relaxed FIFO can tear.
+  */
+-constexpr VulkanPresentMode ChooseVulkanPresentMode(bool vsync,
+-                                                    const VulkanPresentModeSupport& support) {
+-  if (vsync) {
+-    if (support.mailbox) {
+-      return VulkanPresentMode::kMailbox;
+-    }
+-    if (support.immediate) {
+-      return VulkanPresentMode::kImmediate;
+-    }
+-    return VulkanPresentMode::kFifo;
++constexpr u32 PermittedVulkanPresentModes(bool tearing_permitted,
++                                          const VulkanPresentModeSupport& allowed) {
++  u32 modes = 0;
++  if (allowed.immediate && tearing_permitted) {
++    modes |= VulkanPresentModeBit(VulkanPresentMode::kImmediate);
+   }
+-  if (support.immediate) {
+-    return VulkanPresentMode::kImmediate;
++  if (allowed.mailbox) {
++    modes |= VulkanPresentModeBit(VulkanPresentMode::kMailbox);
+   }
+-  if (support.mailbox) {
+-    return VulkanPresentMode::kMailbox;
++  if (allowed.fifo_relaxed && tearing_permitted) {
++    modes |= VulkanPresentModeBit(VulkanPresentMode::kFifoRelaxed);
+   }
+-  if (support.fifo_relaxed) {
+-    return VulkanPresentMode::kFifoRelaxed;
++  return modes;
++}
++
++/**
++ * @param permitted The result of PermittedVulkanPresentModes.
++ * @param offered The bits of the modes the surface supports.
++ * @return The first mode in both, or FIFO, which every surface supports.
++ */
++constexpr VulkanPresentMode ChooseVulkanPresentMode(u32 permitted, u32 offered) {
++  for (const VulkanPresentMode mode : {VulkanPresentMode::kImmediate, VulkanPresentMode::kMailbox,
++                                       VulkanPresentMode::kFifoRelaxed}) {
++    if (permitted & offered & VulkanPresentModeBit(mode)) {
++      return mode;
++    }
+   }
+   return VulkanPresentMode::kFifo;
+ }
+diff --git a/src/gpu/xenos/host/presenter.cpp b/src/gpu/xenos/host/presenter.cpp
+index bbe01cfc..06d1f3d9 100644
+--- a/src/gpu/xenos/host/presenter.cpp
++++ b/src/gpu/xenos/host/presenter.cpp
+@@ -165,7 +165,8 @@ void Presenter::PaintFromUIThread(bool force_paint) {
+       SetPaintModeFromUIThread(PaintMode::kUIThreadOnRequest);
+     }
+     if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable &&
+-        IsPaintConnectionVsyncStale(surface_paint_connection_vsync_, driver_.IsVSyncEnabled())) {
++        IsPaintConnectionStale(surface_paint_connection_permissions_,
++                               DriverGetPresentPermissions())) {
+       surface_paint_connection_state_ = SurfacePaintConnectionState::kConnectedOutdated;
+     }
+     if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedOutdated) {
+@@ -588,7 +589,7 @@ void Presenter::UpdateSurfacePaintConnectionFromUIThread(bool* repaint_needed_ou
+     } else {
+       bool is_reconnect = IsConnectedSurfacePaintConnectionState(surface_paint_connection_state_);
+       bool is_vsync_implicit = false;
+-      surface_paint_connection_vsync_ = driver_.IsVSyncEnabled();
++      surface_paint_connection_permissions_ = DriverGetPresentPermissions();
+       SurfacePaintConnectResult connect_result = ConnectOrReconnectPaintingToSurfaceFromUIThread(
+           *surface_, surface_width, surface_height,
+           surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable,
+@@ -700,10 +701,15 @@ bool Presenter::IsSurfaceOnMonitorFromUIThread() const {
+ #endif  // REX_PLATFORM_WIN32
+ }
+ 
++bool Presenter::IsPresentTearingPermitted() const {
++  return driver_.IsPresentTearingPermitted();
++}
++
+ Presenter::PaintResult Presenter::PaintAndPresent(bool execute_ui_drawers) {
+   REX_ASSERT(!(execute_ui_drawers && !is_in_ui_thread_paint_));
+   REX_ASSERT(surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable);
+-  if (IsPaintConnectionVsyncStale(surface_paint_connection_vsync_, driver_.IsVSyncEnabled())) {
++  if (IsPaintConnectionStale(surface_paint_connection_permissions_,
++                             DriverGetPresentPermissions())) {
+     surface_paint_connection_state_ = SurfacePaintConnectionState::kConnectedOutdated;
+     return PaintResult::kNotPresentedConnectionOutdated;
+   }
+diff --git a/src/gpu/xenos/host/presenter.h b/src/gpu/xenos/host/presenter.h
+index b7474260..8e0776dc 100644
+--- a/src/gpu/xenos/host/presenter.h
++++ b/src/gpu/xenos/host/presenter.h
+@@ -361,10 +361,16 @@ class REX_GPU_XENOS_API Presenter : public gpu::IPresenter {
+   void ExecuteOverlayLayersFromUIThread(gpu::OverlayDrawContext& ui_draw_context);
+ 
+   /**
+-   * The vsync value the current paint connection was made with. Connection and painting use it
+-   * instead of the cvar, so both keep the same value until the next reconnection.
++   * Returns what the settings permit now, as far as a swap chain keeps it. A difference from the
++   * current connection makes the next paint reconnect. Any thread.
+    */
+-  bool GetPaintConnectionVsync() const { return surface_paint_connection_vsync_; }
++  virtual u32 DriverGetPresentPermissions() const { return 0; }
++
++  /** Reads gpu.present_allow_tearing. Any thread. */
++  bool IsPresentTearingPermitted() const;
++
++  /** The permissions to connect with, which the connection keeps until the next one. */
++  u32 GetPaintConnectionPermissions() const { return surface_paint_connection_permissions_; }
+ 
+  private:
+   enum class PaintMode : u8 {
+@@ -561,7 +567,7 @@ class REX_GPU_XENOS_API Presenter : public gpu::IPresenter {
+   OverlayPaintPacer overlay_paint_pacer_;
+ 
+   /** Modifiable only by the UI thread while connecting, readable by the painting thread. */
+-  bool surface_paint_connection_vsync_ = true;
++  u32 surface_paint_connection_permissions_ = 0;
+ 
+   /** UI thread only. Start of the previous paint, which spaces overlay only paints. */
+   std::chrono::steady_clock::time_point last_ui_thread_paint_start_;
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp b/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
+index 315fe5dd..f8ded7c5 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
+@@ -266,8 +266,8 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(
+     VkSwapchainKHR old_swapchain = paint_context_.PrepareForSwapchainRetirement();
+     bool surface_unusable;
+     paint_context_.swapchain = PaintContext::CreateSwapchainForVulkanSurface(
+-        vulkan_device_, settings_, paint_context_.vulkan_surface, new_surface_width,
+-        new_surface_height, GetPaintConnectionVsync(), old_swapchain,
++        vulkan_device_, paint_context_.vulkan_surface, new_surface_width,
++        new_surface_height, GetPaintConnectionPermissions(), old_swapchain,
+         paint_context_.present_queue_family, new_swapchain_format, paint_context_.swapchain_extent,
+         paint_context_.swapchain_is_fifo, surface_unusable);
+     if (old_swapchain != VK_NULL_HANDLE) {
+@@ -350,8 +350,8 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(
+     }
+     bool surface_unusable;
+     paint_context_.swapchain = PaintContext::CreateSwapchainForVulkanSurface(
+-        vulkan_device_, settings_, paint_context_.vulkan_surface, new_surface_width,
+-        new_surface_height, GetPaintConnectionVsync(), VK_NULL_HANDLE,
++        vulkan_device_, paint_context_.vulkan_surface, new_surface_width,
++        new_surface_height, GetPaintConnectionPermissions(), VK_NULL_HANDLE,
+         paint_context_.present_queue_family, new_swapchain_format, paint_context_.swapchain_extent,
+         paint_context_.swapchain_is_fifo, surface_unusable);
+     if (paint_context_.swapchain == VK_NULL_HANDLE) {
+@@ -526,6 +526,13 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(
+   return SurfacePaintConnectResult::kSuccess;
+ }
+ 
++u32 VulkanPresenter::DriverGetPresentPermissions() const {
++  return PermittedVulkanPresentModes(IsPresentTearingPermitted(),
++                                     {settings_.allow_present_mode_immediate.Get(),
++                                      settings_.allow_present_mode_mailbox.Get(),
++                                      settings_.allow_present_mode_fifo_relaxed.Get()});
++}
++
+ void VulkanPresenter::DriverDisconnectPaintingFromSurface() {
+   paint_context_.DestroySwapchainAndVulkanSurface();
+ }
+@@ -586,10 +593,10 @@ bool VulkanPresenter::DriverRefreshGuestOutput(
+ }
+ 
+ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
+-    const VulkanDevice* vulkan_device, const VulkanSettings& settings, VkSurfaceKHR surface,
+-    u32 width, u32 height, bool vsync, VkSwapchainKHR old_swapchain, u32& present_queue_family_out,
+-    VkFormat& image_format_out, VkExtent2D& image_extent_out, bool& is_fifo_out,
+-    bool& ui_surface_unusable_out) {
++    const VulkanDevice* vulkan_device, VkSurfaceKHR surface, u32 width, u32 height,
++    u32 permitted_present_modes, VkSwapchainKHR old_swapchain,
++    u32& present_queue_family_out, VkFormat& image_format_out, VkExtent2D& image_extent_out,
++    bool& is_fifo_out, bool& ui_surface_unusable_out) {
+   ui_surface_unusable_out = false;
+ 
+   const VulkanInstance::Functions& ifn = vulkan_device->GetVulkanInstance()->GetFunctions();
+@@ -804,16 +811,17 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
+         static_cast<VkCompositeAlphaFlagBitsKHR>(static_cast<u32>(1) << composite_alpha_shift);
+   }
+   // Update the cvar descriptions when these priorities change.
+-  const auto has_present_mode = [&present_modes](VkPresentModeKHR mode) {
+-    return std::find(present_modes.cbegin(), present_modes.cend(), mode) != present_modes.cend();
+-  };
+-  switch (ChooseVulkanPresentMode(
+-      vsync,
+-      {settings.allow_present_mode_immediate.Get() &&
+-           has_present_mode(VK_PRESENT_MODE_IMMEDIATE_KHR),
+-       settings.allow_present_mode_mailbox.Get() && has_present_mode(VK_PRESENT_MODE_MAILBOX_KHR),
+-       settings.allow_present_mode_fifo_relaxed.Get() &&
+-           has_present_mode(VK_PRESENT_MODE_FIFO_RELAXED_KHR)})) {
++  u32 offered_present_modes = 0;
++  for (const VkPresentModeKHR mode : present_modes) {
++    if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
++      offered_present_modes |= VulkanPresentModeBit(VulkanPresentMode::kImmediate);
++    } else if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
++      offered_present_modes |= VulkanPresentModeBit(VulkanPresentMode::kMailbox);
++    } else if (mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR) {
++      offered_present_modes |= VulkanPresentModeBit(VulkanPresentMode::kFifoRelaxed);
++    }
++  }
++  switch (ChooseVulkanPresentMode(permitted_present_modes, offered_present_modes)) {
+     case VulkanPresentMode::kImmediate:
+       swapchain_create_info.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+       break;
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_presenter.h b/src/gpu/xenos/host/vulkan/vulkan_presenter.h
+index b12a6454..c91eda50 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_presenter.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_presenter.h
+@@ -160,6 +160,7 @@ class VulkanPresenter final : public Presenter {
+       gpu::Surface& new_surface, u32 new_surface_width, u32 new_surface_height, bool was_paintable,
+       bool& is_vsync_implicit_out) override;
+   void DriverDisconnectPaintingFromSurface() override;
++  u32 DriverGetPresentPermissions() const override;
+ 
+   bool DriverRefreshGuestOutput(
+       u32 mailbox_index, u32 frontbuffer_width, u32 frontbuffer_height,
+@@ -341,11 +342,10 @@ class VulkanPresenter final : public Presenter {
+      * maximum while minImageExtent allows it, otherwise creation fails until the surface shrinks.
+      *
+      * @param vulkan_device The device that owns the swapchain.
+-     * @param settings The gpu.vulkan settings.
+      * @param surface The surface to create the swapchain for.
+      * @param width The requested width.
+      * @param height The requested height.
+-     * @param vsync True to synchronize presentation to the display refresh.
++     * @param permitted_present_modes The result of PermittedVulkanPresentModes.
+      * @param old_swapchain The swapchain to replace, or null.
+      * @param present_queue_family_out Receives the presentation queue family.
+      * @param image_format_out Receives the swapchain image format.
+@@ -355,8 +355,8 @@ class VulkanPresenter final : public Presenter {
+      * @return The swapchain, or null on failure.
+      */
+     static VkSwapchainKHR CreateSwapchainForVulkanSurface(
+-        const VulkanDevice* vulkan_device, const VulkanSettings& settings, VkSurfaceKHR surface,
+-        u32 width, u32 height, bool vsync, VkSwapchainKHR old_swapchain,
++        const VulkanDevice* vulkan_device, VkSurfaceKHR surface, u32 width, u32 height,
++        u32 permitted_present_modes, VkSwapchainKHR old_swapchain,
+         u32& present_queue_family_out, VkFormat& image_format_out, VkExtent2D& image_extent_out,
+         bool& is_fifo_out, bool& ui_surface_unusable_out);
+ 
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_settings.h b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+index 762b5cc9..3fc7de88 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_settings.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_settings.h
+@@ -69,11 +69,11 @@ class VulkanSettings : public SettingOwner {
+   REX_SETTING(bool, log_debug_messages, true, "Log Vulkan debug messages");
+   REX_SETTING(bool, render_pass_clear, true, "Clear render pass during presentation");
+   REX_SETTING(bool, allow_present_mode_immediate, true,
+-              "Allow immediate present mode (may tear). Also used with gpu.vsync when mailbox is "
+-              "unavailable. Disable it and mailbox to get blocking FIFO presentation");
++              "Allow immediate present mode, when gpu.present_allow_tearing is set");
+   REX_SETTING(bool, allow_present_mode_mailbox, true,
+               "Allow mailbox present mode (triple buffering)");
+-  REX_SETTING(bool, allow_present_mode_fifo_relaxed, true, "Allow FIFO relaxed present mode");
++  REX_SETTING(bool, allow_present_mode_fifo_relaxed, true,
++              "Allow FIFO relaxed present mode, when gpu.present_allow_tearing is set");
+   REX_SETTING(bool, validation, false, "Enable Vulkan validation layers", kInitOnly);
+   REX_SETTING(bool, prefer_geometry_shader, true,
+               "Prefer physical devices supporting geometryShader when selecting automatically",
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.cpp b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+index 0a70a47c..3cfc26e1 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.cpp
++++ b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+@@ -117,6 +117,10 @@ bool XenosGraphicsDriverBase::IsVSyncEnabled() const {
+   return graphics_settings_ != nullptr ? graphics_settings_->vsync.Get() : true;
+ }
+ 
++bool XenosGraphicsDriverBase::IsPresentTearingPermitted() const {
++  return graphics_settings_ != nullptr ? graphics_settings_->present_allow_tearing.Get() : true;
++}
++
+ u32 XenosGraphicsDriverBase::GetResolutionScaleX() const {
+   return static_cast<u32>(std::max<i32>(
+       1, graphics_settings_ != nullptr ? graphics_settings_->resolution_scale_x.Get() : 1));
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.h b/src/gpu/xenos/xenos_graphics_driver_base.h
+index 4892b3eb..ae9b80cb 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.h
++++ b/src/gpu/xenos/xenos_graphics_driver_base.h
+@@ -108,10 +108,13 @@ class REX_GPU_XENOS_API XenosGraphicsDriverBase : public IXenosGraphicsDriver,
+   /**
+    * Reads gpu.vsync.
+    *
+-   * @return True when presents and the vblank wait for the display refresh.
++   * @return True when the guest vblank follows its refresh rate.
+    */
+   bool IsVSyncEnabled() const;
+ 
++  /** Reads gpu.present_allow_tearing. Any thread. */
++  bool IsPresentTearingPermitted() const;
++
+   /**
+    * Reads gpu.resolution_scale_x.
+    *
+diff --git a/tests/unit/CMakeLists.txt b/tests/unit/CMakeLists.txt
+index 7aefeb27..1087c5f5 100644
+--- a/tests/unit/CMakeLists.txt
++++ b/tests/unit/CMakeLists.txt
+@@ -484,6 +484,37 @@ if (UNIX AND NOT APPLE)
+   rexglue_set_rpath(cross_module_tests "$ORIGIN")
+ endif ()
+ 
++# Needs a display and a Vulkan device, so it is run by hand. The driver library hides its symbols.
++add_executable(
++  vulkan_present_live_test
++  EXCLUDE_FROM_ALL
++  gpu/vulkan_present_live_test.cpp
++  $<FILTER:$<TARGET_OBJECTS:rexgpu-xenos-vulkan>,EXCLUDE,host_alloc>
++)
++rexglue_link_host_allocator(vulkan_present_live_test)
++target_include_directories(
++  vulkan_present_live_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}
++)
++target_compile_definitions(vulkan_present_live_test PRIVATE REX_GPU_XENOS_STATIC)
++target_link_libraries(
++  vulkan_present_live_test
++  PRIVATE rexgpu-xenos-base
++          rexgpu
++          renderdoc
++          xxHash::xxhash
++          glslang::SPIRV
++          glslang
++          rex-vma
++          rex-vulkan-headers
++          SDL3::SDL3
++)
++set_target_properties(
++  vulkan_present_live_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:rexkernel>
++)
++if (UNIX AND NOT APPLE)
++  rexglue_set_rpath(vulkan_present_live_test "$ORIGIN")
++endif ()
++
+ add_executable(rex-crash-test crash_child.cpp crash_child_recompiled_code.cpp)
+ rexglue_link_host_allocator(rex-crash-test)
+ if (WIN32)
+diff --git a/tests/unit/gpu/present_policy_test.cpp b/tests/unit/gpu/present_policy_test.cpp
+index 63ea88a2..28447cb8 100644
+--- a/tests/unit/gpu/present_policy_test.cpp
++++ b/tests/unit/gpu/present_policy_test.cpp
+@@ -99,38 +99,41 @@ REX_TEST_CASE("A 4:3 present aspect pillarboxes a 16:9 output and none leaves it
+   CHECK(filled.width == 1920);
+ }
+ 
+-REX_TEST_CASE("Vsync presents with sync interval 1 and never tears", "[gpu][present]") {
+-  const PresentSync with_tearing = ChoosePresentSync(true, true);
+-  CHECK(with_tearing.sync_interval == 1);
+-  CHECK_FALSE(with_tearing.allow_tearing);
+-  const PresentSync without_tearing = ChoosePresentSync(true, false);
+-  CHECK(without_tearing.sync_interval == 1);
+-  CHECK_FALSE(without_tearing.allow_tearing);
+-}
+-
+-REX_TEST_CASE("No vsync presents with sync interval 0 and tears when the swap chain allows it",
++REX_TEST_CASE("DXGI presents never wait and tear only with the chain and the permission",
+               "[gpu][present]") {
+-  const PresentSync tearing = ChoosePresentSync(false, true);
+-  CHECK(tearing.sync_interval == 0);
+-  CHECK(tearing.allow_tearing);
+-  const PresentSync plain = ChoosePresentSync(false, false);
+-  CHECK(plain.sync_interval == 0);
+-  CHECK_FALSE(plain.allow_tearing);
+-}
+-
+-REX_TEST_CASE("Vsync picks mailbox, then immediate, then FIFO", "[gpu][present]") {
+-  CHECK(ChooseVulkanPresentMode(true, {true, true, true}) == VulkanPresentMode::kMailbox);
+-  CHECK(ChooseVulkanPresentMode(true, {true, false, true}) == VulkanPresentMode::kImmediate);
+-  CHECK(ChooseVulkanPresentMode(true, {false, false, true}) == VulkanPresentMode::kFifo);
+-  CHECK(ChooseVulkanPresentMode(true, {false, false, false}) == VulkanPresentMode::kFifo);
++  for (const bool permitted : {false, true}) {
++    for (const bool supported : {false, true}) {
++      const PresentSync sync = ChoosePresentSync(permitted, supported);
++      CHECK(sync.sync_interval == 0);
++      CHECK(sync.allow_tearing == (permitted && supported));
++    }
++  }
+ }
+ 
+-REX_TEST_CASE("No vsync picks the first allowed of immediate, mailbox and relaxed FIFO",
++REX_TEST_CASE("Every Vulkan surface tears only when permitted, and has FIFO left",
+               "[gpu][present]") {
+-  CHECK(ChooseVulkanPresentMode(false, {true, true, true}) == VulkanPresentMode::kImmediate);
+-  CHECK(ChooseVulkanPresentMode(false, {false, true, true}) == VulkanPresentMode::kMailbox);
+-  CHECK(ChooseVulkanPresentMode(false, {false, false, true}) == VulkanPresentMode::kFifoRelaxed);
+-  CHECK(ChooseVulkanPresentMode(false, {false, false, false}) == VulkanPresentMode::kFifo);
++  constexpr u32 kImmediate = VulkanPresentModeBit(VulkanPresentMode::kImmediate);
++  constexpr u32 kMailbox = VulkanPresentModeBit(VulkanPresentMode::kMailbox);
++  constexpr u32 kFifoRelaxed = VulkanPresentModeBit(VulkanPresentMode::kFifoRelaxed);
++  const VulkanPresentModeSupport all{true, true, true};
++  for (u32 surface = 0; surface <= (kImmediate | kMailbox | kFifoRelaxed); ++surface) {
++    INFO(surface);
++    const VulkanPresentMode free_choice = surface & kImmediate     ? VulkanPresentMode::kImmediate
++                                          : surface & kMailbox     ? VulkanPresentMode::kMailbox
++                                          : surface & kFifoRelaxed ? VulkanPresentMode::kFifoRelaxed
++                                                                   : VulkanPresentMode::kFifo;
++    CHECK(ChooseVulkanPresentMode(PermittedVulkanPresentModes(true, all), surface) == free_choice);
++    CHECK(ChooseVulkanPresentMode(PermittedVulkanPresentModes(false, all), surface) ==
++          (surface & kMailbox ? VulkanPresentMode::kMailbox : VulkanPresentMode::kFifo));
++  }
++  const u32 every_mode = kImmediate | kMailbox | kFifoRelaxed;
++  const auto choose = [](bool tearing, const VulkanPresentModeSupport& allowed) {
++    return ChooseVulkanPresentMode(PermittedVulkanPresentModes(tearing, allowed), every_mode);
++  };
++  CHECK(choose(true, {false, true, true}) == VulkanPresentMode::kMailbox);
++  CHECK(choose(true, {false, false, true}) == VulkanPresentMode::kFifoRelaxed);
++  CHECK(choose(true, {false, false, false}) == VulkanPresentMode::kFifo);
++  CHECK(choose(false, {true, false, true}) == VulkanPresentMode::kFifo);
+ }
+ 
+ REX_TEST_CASE("An overlay paint right after a paint waits for the rest of the interval",
+@@ -147,17 +150,21 @@ REX_TEST_CASE("An overlay paint after the interval does not wait", "[gpu][presen
+ }
+ 
+ REX_TEST_CASE("Only a non zero sync interval makes the present vsync implicit", "[gpu][present]") {
+-  CHECK(IsVsyncImplicit(ChoosePresentSync(true, true)));
+-  CHECK(IsVsyncImplicit(ChoosePresentSync(true, false)));
++  CHECK(IsVsyncImplicit(PresentSync{1, false}));
++  CHECK_FALSE(IsVsyncImplicit(ChoosePresentSync(true, true)));
+   CHECK_FALSE(IsVsyncImplicit(ChoosePresentSync(false, true)));
+-  CHECK_FALSE(IsVsyncImplicit(ChoosePresentSync(false, false)));
+ }
+ 
+-REX_TEST_CASE("A paint connection is stale when the requested vsync differs", "[gpu][present]") {
+-  CHECK_FALSE(IsPaintConnectionVsyncStale(true, true));
+-  CHECK_FALSE(IsPaintConnectionVsyncStale(false, false));
+-  CHECK(IsPaintConnectionVsyncStale(true, false));
+-  CHECK(IsPaintConnectionVsyncStale(false, true));
++REX_TEST_CASE("A paint connection is stale when the permitted modes differ", "[gpu][present]") {
++  const VulkanPresentModeSupport all{true, true, true};
++  const u32 tearing = PermittedVulkanPresentModes(true, all);
++  const u32 synced = PermittedVulkanPresentModes(false, all);
++  CHECK_FALSE(IsPaintConnectionStale(tearing, tearing));
++  CHECK(IsPaintConnectionStale(tearing, synced));
++  CHECK(IsPaintConnectionStale(synced, tearing));
++  // An option that tearing already rules out changes nothing.
++  CHECK_FALSE(
++      IsPaintConnectionStale(synced, PermittedVulkanPresentModes(false, {false, true, true})));
+ }
+ 
+ REX_TEST_CASE("The pacer returns at once when a guest frame is ready", "[gpu][present]") {
+diff --git a/tests/unit/gpu/vulkan_present_live_test.cpp b/tests/unit/gpu/vulkan_present_live_test.cpp
+new file mode 100644
+index 00000000..666fa1b1
+--- /dev/null
++++ b/tests/unit/gpu/vulkan_present_live_test.cpp
+@@ -0,0 +1,302 @@
++// N3: drives the real Vulkan presenter through live changes of the presentation settings, with a
++// small window and the driver of this machine. The device functions that wait for the queue and
++// create, destroy and present swapchains are wrapped, so the test sees what reaches Vulkan. Exits
++// with 77 without a display or a Vulkan driver that can present.
++
++#include <algorithm>
++#include <functional>
++#include <initializer_list>
++#include <iostream>
++#include <map>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <SDL3/SDL.h>
++
++#include <rex/gpu/graphics_system.h>
++#include <rex/platform/native_window.h>
++
++#include "gpu/fake_driver_context.h"
++#include "gpu/xenos/host/vulkan/vulkan_device.h"
++#include "gpu/xenos/host/vulkan/vulkan_instance.h"
++#include "gpu/xenos/host/vulkan/vulkan_provider.h"
++#include "gpu/xenos/vulkan/vulkan_xenos_graphics_driver.h"
++
++namespace {
++
++constexpr int kSkipped = 77;
++
++enum class Call { kWait, kCreate, kDestroy };
++
++struct Event {
++  Call call;
++  VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
++  VkSwapchainKHR swapchain = VK_NULL_HANDLE;
++};
++
++// Everything runs on the main thread, as the painting does in an app.
++std::vector<Event> events;
++std::map<VkSwapchainKHR, int> presented;
++PFN_vkQueueWaitIdle real_wait = nullptr;
++PFN_vkCreateSwapchainKHR real_create = nullptr;
++PFN_vkDestroySwapchainKHR real_destroy = nullptr;
++PFN_vkQueuePresentKHR real_present = nullptr;
++PFN_vkGetPhysicalDeviceSurfacePresentModesKHR real_modes = nullptr;
++std::vector<VkPresentModeKHR> offered;
++
++VKAPI_ATTR VkResult VKAPI_CALL GetPresentModes(VkPhysicalDevice device, VkSurfaceKHR surface,
++                                               uint32_t* count, VkPresentModeKHR* modes) {
++  const VkResult result = real_modes(device, surface, count, modes);
++  if (result == VK_SUCCESS && modes != nullptr) {
++    offered.assign(modes, modes + *count);
++  }
++  return result;
++}
++
++VKAPI_ATTR VkResult VKAPI_CALL QueueWaitIdle(VkQueue queue) {
++  events.push_back({Call::kWait});
++  return real_wait(queue);
++}
++
++VKAPI_ATTR VkResult VKAPI_CALL CreateSwapchain(VkDevice device,
++                                               const VkSwapchainCreateInfoKHR* info,
++                                               const VkAllocationCallbacks* allocator,
++                                               VkSwapchainKHR* swapchain) {
++  const VkResult result = real_create(device, info, allocator, swapchain);
++  if (result == VK_SUCCESS) {
++    events.push_back({Call::kCreate, info->presentMode, *swapchain});
++    presented[*swapchain] = 0;
++  }
++  return result;
++}
++
++VKAPI_ATTR void VKAPI_CALL DestroySwapchain(VkDevice device, VkSwapchainKHR swapchain,
++                                            const VkAllocationCallbacks* allocator) {
++  events.push_back({Call::kDestroy, VK_PRESENT_MODE_FIFO_KHR, swapchain});
++  real_destroy(device, swapchain, allocator);
++}
++
++VKAPI_ATTR VkResult VKAPI_CALL QueuePresent(VkQueue queue, const VkPresentInfoKHR* info) {
++  const VkResult result = real_present(queue, info);
++  if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
++    ++presented[info->pSwapchains[0]];
++  }
++  return result;
++}
++
++std::string Describe() {
++  std::string text = "{";
++  for (const Event& event : events) {
++    text += event.call == Call::kWait      ? " wait"
++            : event.call == Call::kDestroy ? " destroy"
++                                           : " create(mode " + std::to_string(event.mode) + ")";
++  }
++  return text + " }";
++}
++
++void Require(bool condition, const std::string& what) {
++  if (!condition) {
++    throw std::runtime_error(what + ", got " + Describe());
++  }
++}
++
++/** Requires the first of the permitted modes that the surface offers, so FIFO only passes last. */
++void RequireFirstOffered(VkPresentModeKHR mode, std::initializer_list<VkPresentModeKHR> permitted,
++                         const std::string& what) {
++  const auto expected = std::ranges::find_if(permitted, [](VkPresentModeKHR candidate) {
++    return std::ranges::find(offered, candidate) != offered.end();
++  });
++  Require(expected != permitted.end(), what + ": the surface does not even offer FIFO");
++  Require(mode == *expected, what + ": expected mode " + std::to_string(*expected) +
++                                 ", picked mode " + std::to_string(mode));
++}
++
++void Set(const char* name, const char* value) {
++  if (auto set = REX_SETTINGS().SetText(name, value); !set) {
++    throw std::runtime_error(set.error().message);
++  }
++}
++
++class Harness {
++ public:
++  explicit Harness(rex::gpu::IGraphicsDriver& driver) : driver_(driver) {}
++
++  void Paint(int frames) {
++    for (int i = 0; i < frames; ++i) {
++      SDL_PumpEvents();
++      if (!driver_.BeginPresent()) {
++        throw std::runtime_error("the surface has no size");
++      }
++      driver_.EndPresent();
++      SDL_Delay(10);
++    }
++  }
++
++  // Paints with presents queued, changes settings and paints on. The change must wait for the
++  // queue once, create the new swapchain and only then destroy the old one.
++  VkPresentModeKHR Recreated(const std::string& what, const std::function<void()>& change) {
++    Paint(4);
++    events.clear();
++    change();
++    Paint(6);
++    Require(events.size() == 3 && events[0].call == Call::kWait &&
++                events[1].call == Call::kCreate && events[2].call == Call::kDestroy &&
++                events[2].swapchain == current_,
++            what + ": expected wait, create and destroy of the old swapchain");
++    current_ = events[1].swapchain;
++    Require(presented[current_] > 0, what + ": nothing was presented afterwards");
++    std::cout << what << ": mode " << events[1].mode << '\n';
++    return events[1].mode;
++  }
++
++  void Kept(const std::string& what, const std::function<void()>& change) {
++    Paint(4);
++    events.clear();
++    const int before = presented[current_];
++    change();
++    Paint(6);
++    Require(events.empty(), what + ": expected the same swapchain");
++    Require(presented[current_] > before, what + ": nothing was presented afterwards");
++  }
++
++  void Connect() {
++    Paint(6);
++    Require(events.size() == 1 && events[0].call == Call::kCreate,
++            "connecting should only create a swapchain");
++    current_ = events[0].swapchain;
++    Require(presented[current_] > 0, "nothing was presented after connecting");
++    std::cout << "connected: mode " << events[0].mode << '\n';
++  }
++
++ private:
++  rex::gpu::IGraphicsDriver& driver_;
++  VkSwapchainKHR current_ = VK_NULL_HANDLE;
++};
++
++void Drive(Harness& harness) {
++  constexpr const char* kTearing = "gpu.present_allow_tearing";
++  constexpr const char* kImmediate = "gpu.vulkan.allow_present_mode_immediate";
++  constexpr const char* kMailbox = "gpu.vulkan.allow_present_mode_mailbox";
++  constexpr const char* kRelaxed = "gpu.vulkan.allow_present_mode_fifo_relaxed";
++
++  constexpr VkPresentModeKHR immediate = VK_PRESENT_MODE_IMMEDIATE_KHR;
++  constexpr VkPresentModeKHR mailbox = VK_PRESENT_MODE_MAILBOX_KHR;
++  constexpr VkPresentModeKHR relaxed = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
++  constexpr VkPresentModeKHR fifo = VK_PRESENT_MODE_FIFO_KHR;
++
++  harness.Connect();
++  std::cout << "offered modes:";
++  for (const VkPresentModeKHR mode : offered) {
++    std::cout << ' ' << mode;
++  }
++  std::cout << '\n';
++  RequireFirstOffered(events[0].mode, {immediate, mailbox, relaxed, fifo}, "connected");
++
++  harness.Kept("gpu.vsync only paces the guest", [] { Set("gpu.vsync", "false"); });
++
++  VkPresentModeKHR mode = harness.Recreated("tearing denied", [] { Set(kTearing, "false"); });
++  RequireFirstOffered(mode, {mailbox, fifo}, "tearing denied");
++  harness.Kept("immediate was already ruled out", [] { Set(kImmediate, "false"); });
++
++  mode = harness.Recreated("mailbox denied", [] { Set(kMailbox, "false"); });
++  RequireFirstOffered(mode, {fifo}, "mailbox denied");
++  harness.Kept("same value again", [] { Set(kMailbox, "false"); });
++
++  mode = harness.Recreated("tearing allowed", [] { Set(kTearing, "true"); });
++  RequireFirstOffered(mode, {relaxed, fifo}, "tearing allowed");
++  mode = harness.Recreated("relaxed denied", [] { Set(kRelaxed, "false"); });
++  RequireFirstOffered(mode, {fifo}, "relaxed denied");
++
++  mode = harness.Recreated("everything allowed", [] {
++    Set(kImmediate, "true");
++    Set(kMailbox, "true");
++    Set(kRelaxed, "true");
++  });
++  RequireFirstOffered(mode, {immediate, mailbox, relaxed, fifo}, "everything allowed");
++}
++
++}  // namespace
++
++int main() {
++  if (!SDL_Init(SDL_INIT_VIDEO)) {
++    std::cout << "No display: " << SDL_GetError() << '\n';
++    return kSkipped;
++  }
++  SDL_Window* window = SDL_CreateWindow("N3 live present test", 320, 180, 0);
++  if (window == nullptr) {
++    std::cout << "No window: " << SDL_GetError() << '\n';
++    return kSkipped;
++  }
++  std::cout << "SDL video driver: " << SDL_GetCurrentVideoDriver() << '\n';
++  rex::NativeWindow native;
++  native.sdl = window;
++  const SDL_PropertiesID props = SDL_GetWindowProperties(window);
++  if (void* hwnd = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) {
++    native.type = rex::NativeWindow::Type::kWin32;
++    native.window = hwnd;
++  } else if (void* surface = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER,
++                                                    nullptr)) {
++    native.type = rex::NativeWindow::Type::kWayland;
++    native.window = surface;
++    native.display =
++        SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
++  } else if (const Sint64 id =
++                 SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0)) {
++    native.type = rex::NativeWindow::Type::kX11;
++    native.window = reinterpret_cast<void*>(static_cast<uintptr_t>(id));
++    native.display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
++  } else {
++    std::cout << "No native window\n";
++    return kSkipped;
++  }
++
++  int status = 0;
++  {
++    rex::test::FakeDriverContext context;
++    rex::gpu::GraphicsSettings settings;
++    if (!REX_SETTINGS().Register(settings)) {
++      return 2;
++    }
++    rex::gpu::XenosGraphicsDriverBase::SetGraphicsSettings(&settings);
++    {
++      rex::gpu::vulkan::VulkanXenosGraphicsDriver driver;
++      if (!driver.Initialize(context)) {
++        return 2;
++      }
++      if (auto attached = driver.SetSurface(native); !attached) {
++        std::cout << "No Vulkan presenter: " << attached.error().message << '\n';
++        return kSkipped;
++      }
++      const auto* provider =
++          static_cast<const rex::gpu::vulkan::VulkanProvider*>(driver.GetProvider());
++      // The presenter reads this table at each call.
++      auto& table = const_cast<rex::gpu::vulkan::VulkanDevice::Functions&>(
++          provider->GetVulkanDevice()->GetFunctions());
++      real_wait = std::exchange(table.vkQueueWaitIdle, QueueWaitIdle);
++      real_create = std::exchange(table.vkCreateSwapchainKHR, CreateSwapchain);
++      real_destroy = std::exchange(table.vkDestroySwapchainKHR, DestroySwapchain);
++      real_present = std::exchange(table.vkQueuePresentKHR, QueuePresent);
++      auto& instance_table = const_cast<rex::gpu::vulkan::VulkanInstance::Functions&>(
++          provider->GetVulkanInstance()->GetFunctions());
++      real_modes = std::exchange(instance_table.vkGetPhysicalDeviceSurfacePresentModesKHR,
++                                 GetPresentModes);
++      driver.ResizeSurface(320, 180);
++      try {
++        Harness harness(driver);
++        Drive(harness);
++        std::cout << "PASS: live presentation settings\n";
++      } catch (const std::exception& error) {
++        std::cout << "FAIL: " << error.what() << '\n';
++        status = 1;
++      }
++      driver.Shutdown();
++    }
++    rex::gpu::XenosGraphicsDriverBase::SetGraphicsSettings(nullptr);
++    REX_SETTINGS().Unregister(settings);
++  }
++  SDL_DestroyWindow(window);
++  SDL_Quit();
++  return status;
++}
+diff --git a/tests/unit/kernel/setting_keys_test.cpp b/tests/unit/kernel/setting_keys_test.cpp
+index 23889c19..333457a0 100644
+--- a/tests/unit/kernel/setting_keys_test.cpp
++++ b/tests/unit/kernel/setting_keys_test.cpp
+@@ -44,6 +44,7 @@ constexpr Expected kSettings[] = {
+     {"apu.max_queued_frames", "8"},
+     {"gpu.driver", "any"},
+     {"gpu.vsync", "true"},
++    {"gpu.present_allow_tearing", "true"},
+     {"gpu.frame_limit", "0"},
+     {"gpu.resolution_scale_x", "1"},
+     {"gpu.resolution_scale_y", "1"},

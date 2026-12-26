@@ -1,0 +1,196 @@
+"""Package a native build. No directory is recursively added to a player download."""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tarfile
+import time
+import zipfile
+
+if __package__:
+    from . import sdk_receipt
+else:
+    import sdk_receipt
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = re.search(r"project\(N3Recomp VERSION ([\d.]+) ", (ROOT / "CMakeLists.txt").read_text())[1]
+DOCUMENTS = ("README.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "recomplauncher.json")
+EPOCH = int(os.environ.get("SOURCE_DATE_EPOCH", "1797223496"))
+MODULES = ("rexapp", "rexapu", "rexapu-sdl3", "rexbase", "rexfilesystem", "rexgpu", "rexhid",
+           "rexhid-sdl3", "rexkernel", "rexppc", "rexui", "rexui-sdl3", "rexxam", "rexxbdm")
+SDK_LEGAL = (
+    "LICENSE", "FFmpeg/COPYING.LGPLv2.1", "FFmpeg/LICENSE.md", "ProggyFonts/LICENSE",
+    "SDL3/LICENSE.txt", "Vulkan-Headers/Apache-2.0.txt", "Vulkan-Headers/LICENSE.md",
+    "Vulkan-Headers/MIT.txt", "VulkanMemoryAllocator/LICENSE.txt", "cli11/LICENSE",
+    "disasm/COPYING", "excrypt/LICENSE", "glslang/LICENSE.txt", "imgui/LICENSE.txt",
+    "inja/LICENSE", "libmspack/COPYING.LIB", "nlohmann-json/LICENSE.MIT", "renderdoc/LICENSE",
+    "simde/COPYING", "spdlog/LICENSE", "stb/LICENSE", "tlsf/LICENSE", "tomlplusplus/LICENSE",
+    "tracy/LICENSE", "xxHash/LICENSE",
+)
+EXTRA_LEGAL = ("sha256/LICENSE", "REXGLUE-THIRD-PARTY.md", "disasm/rexglue-NOTICE.txt")
+APP_FILES = ("AppRun", "n3-recomp.desktop", "n3-recomp.png")
+
+
+def asset(suffix: str) -> str:
+    return f"Ninety-Nine-Nights-Recomp-v{VERSION}-{suffix}"
+
+
+def runtime_names(system: str) -> tuple[str, ...]:
+    if system == "windows":
+        libs = (*MODULES, "rexgpu-xenos-d3d12", "rexhid-xinput", "SDL3")
+        return ("n3_recomp.exe", *(f"{lib}.dll" for lib in libs))
+    if system == "linux":
+        libs = (*MODULES, "rexgpu-xenos-vulkan")
+        return ("n3_recomp", "libSDL3.so.0", *(f"lib{lib}.so" for lib in libs))
+    raise ValueError(f"unsupported system: {system}")
+
+
+def sdk_legal(system: str) -> tuple[str, ...]:
+    if system == "windows":
+        return (*SDK_LEGAL, "dxbc/LICENSE", "dxc/LICENSE.TXT")
+    return SDK_LEGAL
+
+
+def program_name(system: str) -> str:
+    return "N3.exe" if system == "windows" else "N3"
+
+
+def expected(system: str) -> set[str]:
+    return {program_name(system), *DOCUMENTS,
+            *("runtime/" + name for name in runtime_names(system)),
+            *("licenses/" + name for name in (*sdk_legal(system), *EXTRA_LEGAL))}
+
+
+def validate_name(name: str, system: str) -> None:
+    if name not in expected(system):
+        raise ValueError(f"unexpected package file: {name}")
+
+
+def validate_binary(path: Path, system: str) -> None:
+    with path.open("rb") as stream:
+        block = stream.read(64)
+        if len(block) == 64:
+            if system == "windows" and block[:2] == b"MZ":
+                stream.seek(int.from_bytes(block[60:64], "little"))
+                if stream.read(6) == b"PE\0\0\x64\x86":
+                    return
+            elif (system == "linux" and block[:6] == b"\x7fELF\x02\x01"
+                  and block[18:20] == b"\x3e\x00"):
+                return
+    raise ValueError(f"not a {system} x86-64 binary: {path}")
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def inventory(system: str, program: Path, host: Path, libs: Path, legal: Path) -> dict[str, Path]:
+    files = {name: ROOT / name for name in DOCUMENTS}
+    files[program_name(system)] = program
+    for i, name in enumerate(runtime_names(system)):
+        files["runtime/" + name] = host if i == 0 else libs / name
+    for name in (*sdk_legal(system), *EXTRA_LEGAL):
+        files["licenses/" + name] = legal / name
+    files["licenses/sha256/LICENSE"] = ROOT / "third_party/sha256/LICENSE"
+    return files
+
+
+def verify(files: dict[str, Path], system: str) -> None:
+    difference = set(files) ^ expected(system)
+    if difference:
+        raise ValueError(f"package inventory differs: {sorted(difference)}")
+    for name, path in files.items():
+        validate_name(name, system)
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"missing or empty file: {path}")
+        if name == program_name(system) or name.startswith("runtime/"):
+            validate_binary(path, system)
+        else:
+            path.read_text(encoding="utf-8-sig")
+
+
+def executable(name: str) -> bool:
+    return name in ("N3", "AppRun") or name.startswith("runtime/")
+
+
+def make_appdir(files: dict[str, Path], directory: Path) -> None:
+    verify(files, "linux")
+    directory.mkdir(parents=True, exist_ok=False)
+    entries = {**files, **{name: ROOT / "packaging" / name for name in APP_FILES}}
+    entries[".DirIcon"] = entries["n3-recomp.png"]
+    for name, path in entries.items():
+        dest = directory / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, dest)
+        dest.chmod(0o755 if executable(name) else 0o644)
+        os.utime(dest, (EPOCH, EPOCH))
+    for path in [*directory.rglob("*"), directory]:
+        if path.is_dir():
+            path.chmod(0o755)
+            os.utime(path, (EPOCH, EPOCH))
+
+
+def pack(files: dict[str, Path], system: str, output: Path) -> Path:
+    verify(files, system)
+    output.mkdir(parents=True, exist_ok=True)
+    if system == "windows":
+        dest = output / asset("windows-x64.zip")
+        with zipfile.ZipFile(dest, "x") as archive:
+            for name, path in sorted(files.items()):
+                info = zipfile.ZipInfo(name, time.gmtime(EPOCH)[:6])
+                info.create_system = 0
+                info.external_attr = 0x20
+                archive.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED, 9)
+    else:
+        dest = output / asset("linux-x86_64.tar.gz")
+        with dest.open("xb") as out, gzip.GzipFile(filename="", fileobj=out, mode="wb",
+                                                   mtime=EPOCH) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w|", format=tarfile.USTAR_FORMAT) as archive:
+                for name, path in sorted(files.items()):
+                    info = tarfile.TarInfo(name)
+                    info.mode = 0o755 if executable(name) else 0o644
+                    info.mtime = EPOCH
+                    info.size = path.stat().st_size
+                    with path.open("rb") as stream:
+                        archive.addfile(info, stream)
+    print(f"{digest(dest)}  {dest.name}")
+    return dest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--program", type=Path, required=True, help="N3.exe or N3")
+    parser.add_argument("--host", type=Path, required=True, help="n3_recomp.exe or n3_recomp")
+    parser.add_argument("--sdk", type=Path, required=True, help="installed SDK prefix")
+    parser.add_argument("--sdk-source", type=Path, required=True, help="patched SDK checkout")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--appdir", type=Path, help="also stage an AppDir on Linux")
+    args = parser.parse_args()
+    if sys.platform not in ("win32", "linux"):
+        parser.error("only Windows and Linux x86-64 builds are supported")
+    system = "windows" if sys.platform == "win32" else "linux"
+    if args.appdir and system != "linux":
+        parser.error("AppDir requires the Linux build")
+    sdk = args.sdk.resolve()
+    sdk_receipt.verify_receipt(sdk, sdk_receipt.load_pin(), sys.platform)
+    if system == "linux":
+        libs = (sdk / sdk_receipt.package_dir(sdk, "rexglueConfig.cmake")).parent.parent
+    else:
+        libs = sdk / "bin"
+    files = inventory(system, args.program, args.host, libs, sdk / "licenses")
+    files["licenses/REXGLUE-THIRD-PARTY.md"] = args.sdk_source / "docs/site/pages/appendix/third-party.md"
+    files["licenses/disasm/rexglue-NOTICE.txt"] = sdk / "bin/rexglue-NOTICE.txt"
+    pack(files, system, args.output)
+    if args.appdir:
+        make_appdir(files, args.appdir)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,147 @@
+diff --git a/src/gpu/xenos/d3d12/command_processor.cpp b/src/gpu/xenos/d3d12/command_processor.cpp
+index 73cab1f3..5b8b07ab 100644
+--- a/src/gpu/xenos/d3d12/command_processor.cpp
++++ b/src/gpu/xenos/d3d12/command_processor.cpp
+@@ -20,6 +20,7 @@
+ #include <rex/math.h>
+ #include <rex/assert.h>
+ #include <rex/platform/perf.h>
++#include "gpu/xenos/n3_minimap_clip.h"
+ #include "gpu/xenos/d3d12/command_processor.h"
+ #include "gpu/xenos/physical_memory.h"
+ #include "gpu/xenos/xenos_counters.h"
+@@ -3838,6 +3839,20 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+   ID3D12Device* device = provider.GetDevice();
+   const xenos::RegisterFile& regs = *register_file_;
+ 
++  // The correction belongs only to this draw's host pixel constant buffer.
++  const bool n3_clip_minimap =
++      title_info_.title_id == n3_minimap_clip::kTitleId && pixel_shader &&
++      vertex_shader->GetUcodeDataHash() == n3_minimap_clip::kVertexShader &&
++      pixel_shader->GetUcodeDataHash() == n3_minimap_clip::kPixelShader &&
++      n3_minimap_clip::MatchesFetches(regs.GetTextureFetch(0), regs.GetTextureFetch(1)) &&
++      n3_minimap_clip::MatchesPayload(
++          &regs[std::to_underlying(xenos::Register::SHADER_CONSTANT_256_X) +
++                n3_minimap_clip::kConstantIndex * 4]);
++  if (n3_minimap_clip_active_ != n3_clip_minimap) {
++    cbuffer_binding_float_pixel_.up_to_date = false;
++    n3_minimap_clip_active_ = n3_clip_minimap;
++  }
++
+   REX_PROFILE_SCOPE("gpu");
+ 
+   if (current_graphics_root_signature_ != root_signature) {
+@@ -3959,6 +3974,9 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
+                       &regs[std::to_underlying(xenos::Register::SHADER_CONSTANT_256_X) + (i << 8) +
+                             (float_constant_index << 2)],
+                       4 * sizeof(f32));
++          if (n3_clip_minimap && i * 64 + float_constant_index == n3_minimap_clip::kConstantIndex) {
++            n3_minimap_clip::Rewrite(float_constants);
++          }
+           float_constants += 4 * sizeof(f32);
+         }
+       }
+diff --git a/src/gpu/xenos/d3d12/command_processor.h b/src/gpu/xenos/d3d12/command_processor.h
+index ee5c81ce..2c34fa85 100644
+--- a/src/gpu/xenos/d3d12/command_processor.h
++++ b/src/gpu/xenos/d3d12/command_processor.h
+@@ -673,6 +673,7 @@ class D3D12CommandProcessor : public CommandProcessor {
+   ConstantBufferBinding cbuffer_binding_system_;
+   ConstantBufferBinding cbuffer_binding_float_vertex_;
+   ConstantBufferBinding cbuffer_binding_float_pixel_;
++  bool n3_minimap_clip_active_ = false;
+   ConstantBufferBinding cbuffer_binding_bool_loop_;
+   ConstantBufferBinding cbuffer_binding_fetch_;
+   ConstantBufferBinding cbuffer_binding_descriptor_indices_vertex_;
+diff --git a/src/gpu/xenos/n3_minimap_clip.h b/src/gpu/xenos/n3_minimap_clip.h
+new file mode 100644
+index 00000000..39736cb1
+--- /dev/null
++++ b/src/gpu/xenos/n3_minimap_clip.h
+@@ -0,0 +1,30 @@
++// Ninety-Nine Nights minimap compatibility by djultra64.
++#pragma once
++
++#include <cstdint>
++#include <cstring>
++
++namespace rex::gpu::n3_minimap_clip {
++inline constexpr uint32_t kTitleId = 0x4D5307DB;
++inline constexpr uint64_t kVertexShader = 0x25681321f99490c1ull;
++inline constexpr uint64_t kPixelShader = 0x0b86a88b1e9cb320ull;
++inline constexpr uint32_t kConstantIndex = 255;
++
++template <typename Fetch>
++bool MatchesFetches(const Fetch& map, const Fetch& mask) {
++  // Fetch dimensions are logical guest dimensions minus one.
++  return uint32_t(map.format) == 19 && uint32_t(mask.format) == 6 &&
++         map.size_2d.width == 255 && map.size_2d.height == 255 &&
++         mask.size_2d.width == 255 && mask.size_2d.height == 255;
++}
++
++inline bool MatchesPayload(const uint32_t* words) {
++  return words[0] == 0x3f333333 && words[1] == 0x3e99999a && words[2] == 0 && words[3] == 0;
++}
++
++inline void Rewrite(void* host_constant) {
++  // Preserve the opacity inside the mask and remove the additive alpha outside it.
++  constexpr uint32_t replacement[4] = {0x3f800000, 0, 0, 0};
++  std::memcpy(host_constant, replacement, sizeof(replacement));
++}
++}  // namespace rex::gpu::n3_minimap_clip
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 65ec4346..dc8c32c7 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -31,6 +31,7 @@
+ #include <rex/bit.h>
+ #include <rex/logging/log_category.h>
+ #include <rex/math.h>
++#include "gpu/xenos/n3_minimap_clip.h"
+ #include "gpu/xenos/draw_range_gather.h"
+ #include "gpu/xenos/draw_state.h"
+ #include "gpu/xenos/pipeline/shader/shader.h"
+@@ -6128,6 +6129,21 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
+ 
+   const xenos::RegisterFile& regs = *register_file_;
+ 
++  // The correction belongs only to this draw's host pixel constant buffer.
++  const bool n3_clip_minimap =
++      title_info_.title_id == n3_minimap_clip::kTitleId && pixel_shader &&
++      vertex_shader->GetUcodeDataHash() == n3_minimap_clip::kVertexShader &&
++      pixel_shader->GetUcodeDataHash() == n3_minimap_clip::kPixelShader &&
++      n3_minimap_clip::MatchesFetches(regs.GetTextureFetch(0), regs.GetTextureFetch(1)) &&
++      n3_minimap_clip::MatchesPayload(
++          &regs[std::to_underlying(xenos::Register::SHADER_CONSTANT_256_X) +
++                n3_minimap_clip::kConstantIndex * 4]);
++  if (n3_minimap_clip_active_ != n3_clip_minimap) {
++    current_constant_buffers_up_to_date_ &=
++        ~(UINT32_C(1) << SPIRVShaderTranslator::kConstantBufferFloatPixel);
++    n3_minimap_clip_active_ = n3_clip_minimap;
++  }
++
+   const gpu::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+   const gpu::vulkan::VulkanDevice::Functions& dfn = vulkan_device->GetFunctions();
+   const VkDevice device = vulkan_device->GetDevice();
+@@ -6258,6 +6274,9 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
+                       &regs[std::to_underlying(xenos::Register::SHADER_CONSTANT_256_X) + (i << 8) +
+                             (float_constant_index << 2)],
+                       sizeof(f32) * 4);
++          if (n3_clip_minimap && i * 64 + float_constant_index == n3_minimap_clip::kConstantIndex) {
++            n3_minimap_clip::Rewrite(mapping);
++          }
+           mapping += sizeof(f32) * 4;
+         }
+       }
+diff --git a/src/gpu/xenos/vulkan/command_processor.h b/src/gpu/xenos/vulkan/command_processor.h
+index bfecd5ce..2751ab8a 100644
+--- a/src/gpu/xenos/vulkan/command_processor.h
++++ b/src/gpu/xenos/vulkan/command_processor.h
+@@ -799,6 +799,7 @@ class VulkanCommandProcessor : public CommandProcessor {
+       current_constant_buffer_infos_[SPIRVShaderTranslator::kConstantBufferCount];
+   /** Mask of constant buffers with up to date data that current_constant_buffer_infos_ cover. */
+   u32 current_constant_buffers_up_to_date_;
++  bool n3_minimap_clip_active_ = false;
+   /** Dynamic offsets of the constant buffers and the buffers and sizes the set was written with. */
+   DynamicConstantBindings<VkBuffer, SPIRVShaderTranslator::kConstantBufferCount> constant_bindings_;
+   VkDescriptorSet current_graphics_descriptor_sets_[SPIRVShaderTranslator::kDescriptorSetCount];

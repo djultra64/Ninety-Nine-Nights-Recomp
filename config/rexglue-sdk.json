@@ -1,0 +1,61 @@
+{
+  "version": "0.15.0",
+  "commit": "0a5135fadf3befbf7782a7417cef68c730c5b443",
+  "repository": "https://github.com/rexglue/rexglue-sdk.git",
+  "patches": [
+    {
+      "path": "patches/rexglue-v0.15.0-read-pointer-before-fence.patch",
+      "sha256": "46a3cb97467e1abb74eb120d0051e395d7bbe3baa2bfa68908dc7aa0c32164af"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-n3-minimap-clip.patch",
+      "sha256": "1f3bab965c8d0aa87f0808aa58c7d152239d4cb75062eba72b6320a83c740451"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-live-present.patch",
+      "sha256": "2a9bcddde8a15cbac9725cbe5d451568ef852cf82208051ce08f5186fdce89b3"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-linux-private-guest-shm.patch",
+      "sha256": "b2bd336790c0eed69b96fb55efaba4fdd1b0aa5294eab44b40788092c6e88feb"
+    },
+    {
+      "path": "patches/sdl3-event-wakeup-race.patch",
+      "sha256": "a8fa6f6a512e0d09f501e702fd9406ce69dc20347e7b5cab6149b58135442f37",
+      "submodule": "thirdparty/sdl3"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-sdl3-x11-durable-wakeup.patch",
+      "sha256": "0f79901083b61b500678a917f4858a015377588df3bc44796c9fe2a8b35403bb",
+      "submodule": "thirdparty/sdl3"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-recommit-invalidation.patch",
+      "sha256": "af8737f256cfec28a0032c0936c42d22b434ac5dee3df48831c3f323298324a1"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-achievement-toast-setting.patch",
+      "sha256": "ff5881496db797593674843f50a32370cfba747789a22b1ac0f78e4689dbeb0e"
+    }
+  ],
+  "submodules": {
+    "thirdparty/FFmpeg": "0604b464c7cb4ebc94940cf1f324a3b26b87717c",
+    "thirdparty/Vulkan-Headers": "9fbc2a782ee3f8a4db64e7d991e23da75e893f44",
+    "thirdparty/VulkanMemoryAllocator": "0f1a757da579831283413295cc7f3b47eb521c77",
+    "thirdparty/catch2": "88abf9bf325c798c33f54f6b9220ef885b267f4f",
+    "thirdparty/cli11": "bfffd37e1f804ca4fae1caae106935791696b6a9",
+    "thirdparty/excrypt": "088094585aee1694cdeef9a9330d29d14aef9203",
+    "thirdparty/glslang": "f4f1d8a352ca1908943aea2ad8c54b39b4879080",
+    "thirdparty/imgui": "6d910d5487d11ca567b61c7824b0c78c569d62f0",
+    "thirdparty/inja": "7d1b4600b68595085a949743331c2e5673f511ea",
+    "thirdparty/libmspack": "305907723a4e7ab2018e58040059ffb5e77db837",
+    "thirdparty/sdl3": "147a8ee32dbf9ac02f3794964490687b6bbda1bc",
+    "thirdparty/simde": "71fd833d9666141edcd1d3c109a80e228303d8d7",
+    "thirdparty/simde/test/munit": "da8f73412998e4f1adf1100dc187533a51af77fd",
+    "thirdparty/spdlog": "79524ddd08a4ec981b7fea76afd08ee05f83755d",
+    "thirdparty/tlsf": "deff9ab509341f264addbd3c8ada533678591905",
+    "thirdparty/tomlplusplus": "30172438cee64926dc41fdd9c11fb3ba5b2ba9de",
+    "thirdparty/tracy": "05cceee0df3b8d7c6fa87e9638af311dbabc63cb",
+    "thirdparty/xxHash": "e626a72bc2321cd320e953a0ccf1584cad60f363"
+  }
+}

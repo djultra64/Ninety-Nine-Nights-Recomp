@@ -1,0 +1,52 @@
+NINETY-NINE NIGHTS RECOMP
+Version 0.1.0  |  Windows and Linux x86-64  |  djultra64
+
+This is an experimental, unofficial PC port. Bring your own unmodified Xbox 360
+disc image (.iso) or a complete extracted folder. The original game files and
+default.xex are not included. Supported title ID 4D5307DB, media ID 5D48689C.
+
+FIRST RUN
+
+1. Allow at least 6 GiB of free disk space, plus room for caches.
+   Connect a controller. Keep the original files in a separate folder.
+2. On Windows, extract the entire ZIP to a writable folder and run N3.exe.
+   Use a current Direct3D 12 driver and the Microsoft Visual C++ x64 runtime.
+   On Linux, make the AppImage executable and run it. For the tar.gz build,
+   extract into a new writable folder and run ./N3. Use a current Vulkan driver,
+   glibc 2.38 or newer and a libstdc++ providing GLIBCXX_3.4.32.
+3. Select the ISO or the default.xex in your extracted folder. N3 verifies the
+   files, makes a private copy and adds the Video menu to that copy. Start the
+   same program next time. You do not need to select the disc again.
+
+With RecompLauncher, choose the ISO or the extracted folder in Easy Setup.
+Choose Play after setup finishes. Open Saves and Settings shows your profile.
+
+PLAY
+
+Combat follows the original 40 updates per second. Movies and menus use their
+own timing. Choose Options > Video to change the picture. A star marks a change
+that needs a restart. Try 720p with anti-aliasing off on slower graphics cards.
+
+Optional launch arguments
+  --keyboard      Enable keyboard input. Enter is Start, Space is A, L is X,
+                  and W/A/S/D move the left stick.
+  --windowed      Use a window for this session.
+  --fullscreen    Use fullscreen for this session.
+  --game=PATH     Choose the ISO, extracted folder or default.xex directly.
+  --prepare       Import and exit. Use with --game=PATH on the first run.
+
+SAVES AND UPDATES
+
+Back up the user folder before updating. In a portable install it is inside
+recompdata beside N3.exe or N3. Keep recompdata when you update. For a standalone
+AppImage it is in $XDG_DATA_HOME/n3-recomp, normally ~/.local/share/n3-recomp.
+RecompLauncher manages its own data folder. The game, cache and logs directories
+are separate from user. Do not share your game files or personal save data.
+
+This build has not been tested through every campaign. Report the build,
+system, graphics driver, mission and steps to reproduce at
+https://github.com/djultra64/Ninety-Nine-Nights-Recomp/issues
+
+Source, build instructions and credits
+https://github.com/djultra64/Ninety-Nine-Nights-Recomp
+See LICENSE and THIRD_PARTY_NOTICES.md for the licensing terms.
