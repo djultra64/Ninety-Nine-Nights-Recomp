@@ -1,96 +1,160 @@
-# Ninety-Nine Nights Recomp
+<h1 align="center">
+  <img src="docs/images/n3-recomp.png" alt="Ninety-Nine Nights Recomp" width="100%">
+</h1>
 
-![Ninety-Nine Nights Recomp — a sword and a red banner above a battlefield at dusk](docs/images/n3-recomp.png)
+<p align="center">
+  Play the Xbox 360 version of <strong>Ninety-Nine Nights</strong> natively on Windows and Linux.<br>
+  By <a href="https://github.com/djultra64"><strong>djultra64</strong></a> · <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.1.0">v0.1.0</a> · Experimental<br>
+  <strong>Requires your own Xbox 360 disc image or extracted game files.</strong>
+</p>
 
-[![Release](https://img.shields.io/github/v/release/djultra64/Ninety-Nine-Nights-Recomp?label=Download&color=9d3535)](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/latest)
-![Status](https://img.shields.io/badge/status-experimental-b17a32)
-![Platforms](https://img.shields.io/badge/PC-Windows%20%7C%20Linux-45454d)
-[![ReXGlue](https://img.shields.io/badge/ReXGlue-0.15.0-505c73)](https://github.com/rexglue/rexglue-sdk)
+<p align="center">
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-windows-x64.zip"><img alt="Download for Windows x64 (ZIP)" src="https://img.shields.io/badge/Windows_x64-ZIP-22649b?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-linux-x86_64.AppImage"><img alt="Download for Linux x86-64 (AppImage)" src="https://img.shields.io/badge/Linux-AppImage-9c3933?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-linux-x86_64.tar.gz"><img alt="Download for Linux x86-64 (tar.gz)" src="https://img.shields.io/badge/Linux-tar.gz-875b25?style=for-the-badge"></a>
+</p>
 
-**Version 0.1.0 · Project by [djultra64](https://github.com/djultra64)**
+<p align="center">
+  <a href="#features">Features</a> · <a href="#how-to-play">How to play</a> · <a href="#graphics">Graphics</a> · <a href="#controls">Controls</a> · <a href="#requirements-and-saves">Saves</a> · <a href="BUILDING.md">Build from source</a>
+</p>
 
-Play the Xbox 360 version of *Ninety-Nine Nights* natively on Windows and Linux. This unofficial static recompilation keeps the original **40 combat updates per second** and puts the new graphics controls in the game's own Options menu.
+![Inphyy leads her troops into a crowded field as the first mission sets the objective to defeat 50 enemies.](docs/images/inphyy-opening-battle.png)
 
-**Bring your own copy.** You need an unmodified Xbox 360 ISO or the complete extracted game folder. The supported disc has title ID `4D5307DB` and media ID `5D48689C`. No game files come with the download.
-
-## How to play
-
-| Download | Graphics | First launch |
-| --- | --- | --- |
-| [Windows x64 · ZIP](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-windows-x64.zip) | Direct3D 12 | Extract the whole ZIP and open **N3.exe**. |
-| [Linux x86-64 · AppImage](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-linux-x86_64.AppImage) | Vulkan | Allow execution in the file's properties and open the AppImage. |
-| [Linux x86-64 · tar.gz](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.0/Ninety-Nine-Nights-Recomp-v0.1.0-linux-x86_64.tar.gz) | Vulkan | Extract into a new folder and run `./N3`. |
-
-1. Connect a controller and start the program. Leave at least **6 GiB free** for the game, plus room for caches.
-2. Select your ISO or the `default.xex` in your extracted folder. Keep the matching `data` folder beside it.
-3. Let setup check the files and prepare a private copy. Your originals stay untouched. Next time, start the same program to play.
-
-No Python, SDK installation or separate settings utility is needed to play. [All downloads, checksums and release notes](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/latest)
-
-### RecompLauncher
-
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
-
-The downloads include [RecompLauncher support](recomplauncher.json). In **Easy Setup**, choose the ISO or the folder containing `default.xex`, wait for setup to finish and choose **Play**. Use **Open Saves and Settings** to find your profile.
-
-## Release status
-
-**Experimental first release.** The opening mission has been played on both platforms. Full campaign compatibility, every controller configuration and every cutscene remain unverified. Frame delivery can vary with the GPU, display refresh rate and scene. Menus and movies have their own timing.
-
-Please [report a problem](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/issues) with the release version, OS, GPU, driver, character, mission and steps to reproduce it. For performance reports, include the video settings and where the slowdown starts. Keep game files, private paths and saves out of public reports.
+<p align="center"><em>Inphyy's opening battle, captured in the Linux build using Vulkan.</em></p>
 
 ## Features
 
-- Native Direct3D 12 on Windows and Vulkan on Linux through the ReXGlue Xenos renderer.
-- 720p, 1080p, 1440p and 4K presets, windowed and fullscreen modes, VSync, FXAA, supersampling and texture filtering.
-- English, French, German, Italian and Spanish in the in-game language menu.
-- Local saves and a separate graphics cache. RecompLauncher backs up the profile without the game data.
-- Native setup from disc images and extracted folders, including paths with spaces and non-English characters.
+- **Native PC builds.** The ReXGlue Xenos renderer uses Direct3D 12 on Windows and Vulkan on Linux.
+- **Original combat timing.** The game targets 40 updates per second in battle. Menus and cutscenes follow their own timing.
+- **In-game graphics menu.** Open **Options → Video** from the title screen or pause menu. Switch between fullscreen and windowed play, toggle VSync and adjust texture filtering up to 16×.
+- **Four resolution presets.** Choose 720p, 1080p, 1440p or 4K. Smooth edges with FXAA or use supersampling at resolutions up to 1440p.
+- **Controller and keyboard support.** Use a gamepad or enable [keyboard controls](#controls) for both sticks, the D-pad and the face buttons.
+- **Five languages.** Choose English, French, German, Italian or Spanish in the original Options menu.
+- **One-time setup.** Import an ISO or extracted folder. The port adds the Video menu to a local copy and leaves your original files untouched.
+- **RecompLauncher integration.** Easy Setup handles the import. Saves and settings stay separate from the game files and graphics cache.
 
-### Graphics and controls
+## How to play
 
-Open **Options → Video**. Display mode, VSync and anisotropic filtering change immediately. Restart for resolution, anti-aliasing and language changes. A star marks a pending change. An exclamation mark means a setting could not be saved.
+> [!IMPORTANT]
+> Use an unmodified **USA / Europe** copy with title ID `4D5307DB` and media ID `5D48689C`. Allow **6 GiB** for installation, plus space for the graphics cache.
 
-| Output preset | Internal rendering with AA off or FXAA | With SSAA |
-| --- | --- | --- |
+### Standalone
+
+1. Download one build from the [latest release](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/latest) and launch it as shown below.
+2. In the file picker, select your **`.iso`** or the **`default.xex`** inside your extracted game folder. Keep the complete `data` folder beside `default.xex`.
+3. Wait for the import to finish. The game opens automatically. On later launches, start the same program to go straight to the game.
+
+| Build | First launch |
+| --- | --- |
+| **Windows ZIP** | Extract the entire ZIP to a writable folder. Double-click **N3.exe** and keep the `runtime` folder beside it. |
+| **Linux AppImage** | Open the file's properties, allow it to run as a program, then double-click the **AppImage**. |
+| **Linux tar.gz** | Extract the archive into a writable folder and run **`./N3`** there. This version works without an AppImage mount. |
+
+### RecompLauncher
+
+<a href="https://recomplauncher.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="44"></picture></a>
+
+In **Easy Setup**, select the ISO or the **folder** containing `default.xex`. Once setup finishes, choose **Play**. The Windows ZIP and Linux AppImage both include the [setup file](recomplauncher.json).
+
+## Graphics
+
+Open **Options → Video**. The default resolution is **1080p**. If large battles slow down, try **720p** with anti-aliasing **Off**.
+
+- **Change during play** — display mode, VSync and anisotropic filtering.
+- **Restart to apply** — resolution, anti-aliasing and language. You’ll find **Language** on the main **Options** page.
+
+A `*` marks a saved change that needs a restart. A `!` means the game couldn’t save or apply a setting.
+
+<details>
+<summary><strong>Internal resolution by preset</strong></summary>
+
+The renderer works in whole multiples of 720p. For the 1080p preset, it renders at 2560 × 1440 and scales down to 1920 × 1080. SSAA raises the internal resolution by one more step.
+
+| Output | AA off or FXAA | SSAA |
+| --- | ---: | ---: |
 | 720p | 1280 × 720 | 2560 × 1440 |
 | 1080p | 2560 × 1440 | 3840 × 2160 |
 | 1440p | 2560 × 1440 | 3840 × 2160 |
 | 4K | 3840 × 2160 | Unavailable |
 
-The renderer scales in whole multiples of 720p. A window shrinks to fit the desktop when needed. For a lighter GPU workload, use 720p with AA off.
+In windowed mode, the window shrinks to fit the available desktop space. Use `--windowed` or `--fullscreen` to override the saved display mode for one session.
 
-A controller is recommended. Add `--keyboard` for basic keyboard control. **Enter** starts or pauses, **Space** acts as A, **WASD** moves and **L** acts as X. Use `--windowed` or `--fullscreen` to override the display mode for one session.
+</details>
+
+## Controls
+
+Connect a gamepad before launch. For keyboard play, add `--keyboard` to your launch options. From the extracted folder, run `.\N3.exe --keyboard` in PowerShell or `./N3 --keyboard` on Linux.
+
+| Xbox control | Keyboard | Xbox control | Keyboard |
+| --- | --- | --- | --- |
+| Left stick | <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> | Right stick | Arrow keys |
+| A | <kbd>Space</kbd> | B | <kbd>Backspace</kbd> |
+| X | <kbd>L</kbd> | Y | <kbd>P</kbd> |
+| Left bumper | <kbd>1</kbd> | Right bumper | <kbd>3</kbd> |
+| Left trigger | <kbd>Q</kbd> | Right trigger | <kbd>E</kbd> |
+| Left stick click | <kbd>F</kbd> | Right stick click | <kbd>K</kbd> |
+| Start | <kbd>Enter</kbd> | Back | <kbd>Tab</kbd> |
+
+Hold <kbd>Shift</kbd> and press an arrow key to use the D-pad.
 
 ## Requirements and saves
 
-Use a 64-bit x86 CPU with x86-64-v2 support and a current graphics driver.
+Use a 64-bit processor with **x86-64-v2** support and a current graphics driver.
 
-- **Windows** — Windows 10 version 1903 or later, Direct3D 12 and the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Linux** — Vulkan 1.3 recommended, glibc 2.38 or newer and libstdc++ with `GLIBCXX_3.4.32`. Use the tar.gz build if the AppImage cannot mount.
-
-Back up **user** before updating. Keep the existing data folder when replacing a portable build. Never extract a release over your original disc files.
-
-| Install | Data folder |
+| System | Requirements |
 | --- | --- |
-| Windows ZIP or Linux tar.gz | `recompdata` beside the program |
-| Standalone AppImage | `$XDG_DATA_HOME/n3-recomp` or `~/.local/share/n3-recomp` |
-| RecompLauncher | The folder assigned by RecompLauncher through `RECOMPLAUNCHER_DATA` |
+| Windows | Windows 10 version 1903 or newer, Direct3D 12 and the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) |
+| Linux | glibc 2.38 or newer, libstdc++ providing `GLIBCXX_3.4.32` and a Vulkan driver. Vulkan 1.3 is recommended. |
 
-The `user` subfolder contains saves and settings. `game` holds your prepared copy. `cache` contains rebuildable files and `logs` contains diagnostics. See the [quick reference](README.txt) for manual import and launch options.
+**Back up the `user` folder before updating.** It holds your saves and settings. Keep the entire `recompdata` folder when moving a portable installation to avoid importing the disc again.
 
-## Building and contributing
+| Installation | Saves and settings |
+| --- | --- |
+| Windows ZIP or Linux tar.gz | `recompdata/user/` beside the program |
+| Standalone AppImage | `~/.local/share/n3-recomp/user/` or `$XDG_DATA_HOME/n3-recomp/user/` |
+| RecompLauncher | Choose **Open Saves and Settings** on the game's page. |
 
-[Build from source](BUILDING.md) · [Supported game](config/supported-game.json) · [SDK and patch revisions](config/rexglue-sdk.json) · [Release history](CHANGELOG.md)
+## Compatibility and support
 
-This repository contains the host, native installer, menu transformations, project templates, SDK patches, packaging scripts and tests. The build translates your own verified executable locally. Binary releases include the compiled translation. The original executable, assets, extracted shaders and generated game sources stay out of the repository and downloads.
+The first public build is **experimental**. Inphyy’s opening mission has been played on Windows and Linux. Later missions and cutscenes may still have issues. The number of frames you see can drop below the combat update rate, particularly in windowed mode on Windows.
 
-## AI disclosure
+<details>
+<summary><strong>Setup rejects my copy or the file picker doesn't open</strong></summary>
 
-AI assistants contributed to analysis, implementation, debugging, builds, packaging, documentation and the original project artwork under the direction of **djultra64**.
+Check the [supported disc revision](config/supported-game.json). An extracted copy needs the original `default.xex` and the complete `data` directory. Patched executables and title updates can cause verification to fail.
+
+You can supply the path directly. Replace the example path with your own.
+
+**Windows PowerShell**
+
+```powershell
+.\N3.exe --game="D:\Games\Ninety-Nine Nights.iso"
+```
+
+**Linux**
+
+```sh
+./N3 --game="$HOME/Games/Ninety-Nine Nights"
+```
+
+Add `--prepare` to import the game and exit. See the [launch options](README.txt) for details.
+
+</details>
+
+[Report a problem](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/issues/new) with your version, operating system, GPU and driver, character, mission and steps to reproduce it. For a slowdown, include your Video settings and where it starts. Keep game files, saves and personal paths out of public reports.
+
+## Building from source
+
+[ReXGlue 0.15.0](https://github.com/rexglue/rexglue-sdk) translates the PowerPC executable from your disc into native PC code. The [build guide](BUILDING.md) covers both platforms. The player downloads already include the compiled translation, so you can play without Python, a compiler or the SDK.
+
+The original executable, game assets, extracted shaders and generated game source files are excluded from the repository and downloads.
+
+[Release history](CHANGELOG.md) · [SDK revisions and patches](config/rexglue-sdk.json) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Credits and licensing
 
-Project work by [djultra64](https://github.com/djultra64). Thanks to the original *Ninety-Nine Nights* team and the contributors to [ReXGlue](https://github.com/rexglue/rexglue-sdk), [Xenia](https://github.com/xenia-project/xenia) and [SDL](https://github.com/libsdl-org/SDL).
+Project by **[djultra64](https://github.com/djultra64)**. Thanks to the original *Ninety-Nine Nights* team and the contributors to ReXGlue, [Xenia](https://github.com/xenia-project/xenia) and [SDL](https://github.com/libsdl-org/SDL).
 
-[BSD 3-Clause](LICENSE) covers original project code. [Third-party notices](THIRD_PARTY_NOTICES.md) cover the runtime components. The original game and trademarks belong to their respective owners. This unofficial project is independent of the original developers and publisher.
+**AI disclosure.** AI assistants helped with code, debugging, packaging, documentation and the banner artwork. The gameplay screenshot comes from the running port.
+
+The [BSD 3-Clause license](LICENSE) covers original project code. This unofficial project is independent of the original developers and publisher. The original game and trademarks belong to their respective owners.
