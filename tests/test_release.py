@@ -30,13 +30,28 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(self.manifest["saves"], ["{data}/user"])
         self.assertEqual(set(self.manifest["exit_codes"]), {"2", "20", "21", "75"})
 
+    def test_direct_play_uses_only_optional_player_flags(self):
+        start = self.manifest["start"]
+        self.assertEqual(start["opens"], "game")
+        self.assertFalse(start.get("args"))
+        settings = self.manifest["settings"]
+        supported = {"display_mode": [["--windowed"], ["--fullscreen"]], "keyboard": [["--keyboard"]]}
+        self.assertCountEqual([s["id"] for s in settings], supported)
+        for setting in settings:
+            self.assertEqual(setting["in"], "args")
+            self.assertEqual(setting["choices"][0]["args"], [])
+            flags = [choice["args"] for choice in setting["choices"][1:]]
+            self.assertCountEqual(flags, supported[setting["id"]])
+
     def test_project_metadata(self):
         meta = json.loads((ROOT / ".recomp.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["project"], self.manifest["name"])
         self.assertEqual(meta["targets"], ["Windows", "Linux"])
         self.assertEqual(self.manifest["repo"], "djultra64/Ninety-Nine-Nights-Recomp")
         self.assertIn("d3d12", self.manifest["system"]["windows"]["graphics"])
-        self.assertIn("vulkan", self.manifest["system"]["linux"]["graphics"])
+        linux = self.manifest["system"]["linux"]
+        self.assertIn("Vulkan", linux["minimum"]["gpu"])
+        self.assertEqual(linux["recommended"]["gpu"], "Vulkan 1.3")
 
 
 class ReleaseFilesTest(unittest.TestCase):
@@ -49,7 +64,9 @@ class ReleaseFilesTest(unittest.TestCase):
             self.assertIn(package.asset(suffix), readme)
         self.assertIn("40", readme)
         self.assertIn("5D48689C", readme)
-        self.assertIn("https://recomplauncher.com/", readme)
+        self.assertIn("https://recomplauncher.com/game/ninety-nine-nights-recomp", readme)
+        for system in ("windows", "linux"):
+            self.assertIn("recomplauncher.json", package.expected(system))
 
     def test_inputs_are_explicit(self):
         from tools import package_release as package
