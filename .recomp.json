@@ -7,7 +7,7 @@
   "status": "released",
   "targets": ["Windows", "Linux"],
   "toolchain": "Rexglue",
-  "approach": "Static PowerPC recompilation with ReXGlue. The Xenos renderer uses Direct3D 12 on Windows and Vulkan on Linux.",
+  "approach": "Static PowerPC recompilation with ReXGlue. The Xenos renderer uses Vulkan on Windows and Linux.",
   "maintainers": [
     { "name": "djultra64", "link": "https://github.com/djultra64" }
   ],

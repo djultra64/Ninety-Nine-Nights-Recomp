@@ -24,8 +24,10 @@ sudo apt-get install --no-install-recommends \
   libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdrm-dev \
   libgbm-dev libegl1-mesa-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
   libdbus-1-dev libsystemd-dev libudev-dev libglvnd-dev libdecor-0-dev \
-  libxkbcommon-x11-dev libxcomposite-dev libxdamage-dev libgtk-3-dev
+  libxkbcommon-x11-dev libxcomposite-dev libxdamage-dev libgtk-3-dev zlib1g-dev glslang-tools
 ```
+
+Install Vulkan headers, glslangValidator and Zlib development files. On Windows set VULKAN_SDK and make Zlib discoverable by CMake.
 
 ## 1. Get the pinned SDK
 
@@ -37,7 +39,7 @@ git -C local/sdk-src checkout --detach 0a5135fadf3befbf7782a7417cef68c730c5b443
 git -C local/sdk-src submodule update --init --recursive
 ```
 
-Apply the [patches](config/rexglue-sdk.json) exactly once, in order. The two SDL patches apply inside the SDL submodule. The other six apply at the SDK root. Use `python3` instead of `python` on Linux if needed.
+Apply the [patches](config/rexglue-sdk.json) exactly once, in order. The two SDL patches apply inside the SDL submodule. The other eight apply at the SDK root. Use `python3` instead of `python` on Linux if needed.
 
 ```sh
 python -c "import json, pathlib, subprocess; root = pathlib.Path.cwd(); sdk = root / 'local/sdk-src'; pin = json.loads((root / 'config/rexglue-sdk.json').read_text()); [subprocess.run(['git', '-C', sdk / p.get('submodule', ''), 'apply', root / p['path']], check=True) for p in pin['patches']]"
@@ -66,13 +68,13 @@ python tools/sdk_receipt.py verify --sdk $sdk
 cmake -S . -B local/entry -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ `
   "-DN3_SDK=$sdk" -DBUILD_TESTING=OFF
 cmake --build local/entry --target N3 --parallel 8
-python tools/bootstrap_rexglue.py --game-root $game --sdk $sdk --destination local/host `
+python tools/bootstrap_rexglue.py --game-root $game --sdk $sdk --destination local/host --fps60-control --fps60-sdk --vulkan-mission `
   --build --compiler (Get-Command clang++).Source --jobs 8
 python tools/package_release.py --program local/entry/N3.exe --host local/host/out/build/n3_recomp.exe `
   --sdk $sdk --sdk-source local/sdk-src --output out/dist
 ```
 
-The Windows package selects the Direct3D 12 renderer, SDL and XInput. Extract the resulting ZIP into a separate writable directory before running it.
+The Windows package selects the Vulkan renderer, SDL and XInput. Extract the resulting ZIP into a separate writable directory before running it.
 
 ## 3. Build on Linux
 
@@ -101,7 +103,7 @@ cmake -S . -B local/entry -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPIL
   "-DN3_SDK=$sdk" -DBUILD_TESTING=OFF
 cmake --build local/entry --target N3 --parallel 8
 CXXFLAGS="$flags" CFLAGS="$flags" python3 tools/bootstrap_rexglue.py \
-  --game-root "$game" --sdk "$sdk" --destination local/host \
+  --game-root "$game" --sdk "$sdk" --destination local/host --fps60-control --fps60-sdk --vulkan-mission \
   --build --compiler /usr/bin/clang++-20 --jobs 8
 python3 tools/package_release.py --program local/entry/N3 --host local/host/out/build/n3_recomp \
   --sdk "$sdk" --sdk-source local/sdk-src --output out/dist --appdir out/N3.AppDir
@@ -113,14 +115,14 @@ The Linux tarball uses the Vulkan renderer and the patched SDL shared library. T
 umask 022
 ARCH=x86_64 appimagetool -n --runtime-file /path/to/runtime-x86_64 --comp zstd \
   --mksquashfs-opt=-processors --mksquashfs-opt=2 --mksquashfs-opt=-no-xattrs \
-  out/N3.AppDir out/dist/Ninety-Nine-Nights-Recomp-v0.1.1-linux-x86_64.AppImage
+  out/N3.AppDir out/dist/Ninety-Nine-Nights-Recomp-v0.2.0-linux-x86_64.AppImage
 ```
 
 The release uses appimagetool build 370 (`11d54c9`) and runtime `fedfad5`. RecompLauncher unpacks the AppImage and runs `AppRun`. The script locates `N3` relative to itself, including when `APPIMAGE` is unset.
 
 ### RecompLauncher packaging
 
-`tools/package_release.py` uses the CMake project version for download names. Package 0.1.1 reuses the 0.1.0 native binaries. The Windows file properties and Linux application metadata still identify that build.
+`tools/package_release.py` uses the CMake project version for download names. Package 0.2.0 reuses the 0.1.0 native binaries. The Windows file properties and Linux application metadata still identify that build.
 
 The ZIP, tarball and AppDir all take `recomplauncher.json` from the repository root. Keep it next to `N3.exe` or `N3` and at `/recomplauncher.json` inside the AppImage. RecompLauncher resolves the versioned AppImage name to its unpacked `AppRun`. Both launch settings pass command-line flags only when selected.
 
@@ -128,7 +130,7 @@ With `RECOMPLAUNCHER=1`, N3 runs without a file picker. It uses `RECOMPLAUNCHER_
 
 ## 4. Source and library replacement
 
-The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
+The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.0/Ninety-Nine-Nights-Recomp-v0.2.0-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
 
 To rebuild a modified library without the original game, follow step 1, then make changes in `local/sdk-src/thirdparty/FFmpeg` or `local/sdk-src/thirdparty/libmspack`. The corresponding subdirectories of `runtime-source/sdk/thirdparty/` supply the sources. Use the SDK configure and build commands for your OS above. Build and install the SDK only. A modified SDK is expected to differ from the official receipt.
 

@@ -10,4 +10,7 @@ namespace n3::setup {
 std::string PrepareMenu(std::string_view original);
 std::string PrepareLanguage(std::string_view original, std::string_view language);
 
+std::string UpgradeMenu(std::string_view original);
+std::string UpgradeLanguage(std::string_view original, std::string_view language);
+
 }  // namespace n3::setup

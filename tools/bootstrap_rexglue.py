@@ -56,6 +56,34 @@ def _require_sdk(sdk_root: Path, binary: Path, pin: dict) -> None:
         raise BootstrapError(f'SDK {pin["version"]} required, found {version!r}')
 
 
+def fps60_sdk_pin(repo_root: Path, *, vulkan_mission: bool = False) -> dict:
+    """Both player builds use the complete, checked-in SDK pin."""
+    pin = load_pin(repo_root / 'config/rexglue-sdk.json')
+    return pin
+
+
+def _require_vulkan_mission(fps60_sdk: bool) -> None:
+    if not fps60_sdk:
+        raise BootstrapError('--vulkan-mission requires --fps60-control --fps60-sdk')
+    if not (sys.platform == 'win32' or sys.platform.startswith('linux')):
+        raise BootstrapError('--vulkan-mission requires Linux or Windows')
+
+
+def _mission_copies(repo_root: Path) -> dict[str, Path]:
+    """Live campaign feed, renderer and preparer. Private prepared data stays local."""
+    recomp, scene = repo_root / 'src/recomp', repo_root / 'src/render/vulkan_scene'
+    paths = [*(recomp / 'fps60').glob('mission_*.h'), *(recomp / 'fps60').glob('movie_*'),
+             *filter(Path.is_file, scene.rglob('*')),
+             *recomp.glob('campaign_*'), *recomp.glob('scene_notice.*')]
+    copies = {path.relative_to(repo_root).as_posix(): path for path in sorted(paths)}
+    # The layout campaign_recipe.py puts beside the program.
+    for path in sorted((repo_root / 'tools/vulkan_scene').glob('*.py')):
+        copies[f'preparer/tools/vulkan_scene/{path.name}'] = path
+    copies['preparer/run.py'] = repo_root / 'tools/campaign_run.py'
+    copies['campaign_recipe.py'] = repo_root / 'tools/campaign_recipe.py'
+    return copies
+
+
 def _sdk_location(sdk_root: Path) -> str:
     """n3-sdk.cmake: where the project's find_package must look, and nowhere else."""
     paths = {'N3_SDK_PREFIX': sdk_root,
@@ -110,12 +138,17 @@ def _discard(destination: Path, cause: BaseException) -> None:
 
 def prepare_project(game_root: Path, sdk_root: Path, destination: Path,
                     local_root: Path, expected: dict[str, str], repo_root: Path, *,
-                    xenos_video_options: bool = False) -> Path:
+                    xenos_video_options: bool = False, fps60_control: bool = False,
+                    fps60_sdk: bool = False, vulkan_mission: bool = False) -> Path:
     """Verify first, then create a new private workspace and generate code.
 
     The expected identity is injectable for tests; the CLI only reads the
     repository's pinned manifest and never accepts an alternate one.
     """
+    if fps60_sdk and not fps60_control:
+        raise BootstrapError('--fps60-sdk requires --fps60-control')
+    if vulkan_mission:
+        _require_vulkan_mission(fps60_sdk)
     game_root = game_root.resolve()
     sdk_root = sdk_root.resolve()
     local_root = local_root.resolve()
@@ -147,9 +180,25 @@ def prepare_project(game_root: Path, sdk_root: Path, destination: Path,
         raise BootstrapError(f'unsupported game executable: {exc}') from exc
 
     binary = sdk_root / 'bin' / ('rexglue.exe' if os.name == 'nt' else 'rexglue')
-    _require_sdk(sdk_root, binary, load_pin(repo_root / 'config/rexglue-sdk.json'))
+    pin = (fps60_sdk_pin(repo_root, vulkan_mission=vulkan_mission) if fps60_sdk
+           else load_pin(repo_root / 'config/rexglue-sdk.json'))
+    _require_sdk(sdk_root, binary, pin)
 
     copies = _copies(repo_root)
+    if fps60_control:
+        copies |= {
+            f'src/recomp/fps60/{name}': repo_root / 'src/recomp/fps60' / name
+            for name in ('control.h', 'control.cpp', 'guest_hooks.cpp',
+                         'mission_format.h', 'mission_sample.h', 'mission_feed.h',
+                         'timeline.h', 'timeline.cpp', 'pose.h', 'pose.cpp',
+                         'views.h', 'views.cpp', 'submission.h', 'submission.cpp')
+        }
+        if fps60_sdk:
+            for name in ('actors.cpp', 'actors.h', 'scene.cpp', 'scene.h'):
+                path = f'src/recomp/fps60/{name}'
+                copies[path] = repo_root / path
+    if vulkan_mission:
+        copies |= _mission_copies(repo_root)
     if xenos_video_options:
         copies |= {
             'video-options.cmake': repo_root / 'templates/rexglue-host/video_options.cmake',
@@ -164,7 +213,7 @@ def prepare_project(game_root: Path, sdk_root: Path, destination: Path,
 
     try:
         _generate_project(game_root, destination, binary, copies, expected,
-                          _sdk_location(sdk_root), xenos_video_options)
+                          _sdk_location(sdk_root), xenos_video_options, pin if fps60_sdk else None)
     except BaseException as exc:
         # mkdir refused an existing destination, so all of it comes from this run.
         # The video options copy the whole game: do not leave that behind.
@@ -176,7 +225,8 @@ def prepare_project(game_root: Path, sdk_root: Path, destination: Path,
 
 def _generate_project(game_root: Path, destination: Path, binary: Path,
                       copies: dict[str, Path], expected: dict[str, str],
-                      sdk_location: str, xenos_video_options: bool) -> None:
+                      sdk_location: str, xenos_video_options: bool,
+                      control_pin: dict | None = None) -> None:
     xex = game_root / 'default.xex'
     _run([str(binary), 'init', '--project-name', 'n3_recomp', '--xex-path', str(xex),
           '--game-root', str(game_root), '--project-root', str(destination), '--scan-dll'])
@@ -184,7 +234,11 @@ def _generate_project(game_root: Path, destination: Path, binary: Path,
     try:
         for name, source in copies.items():
             (destination / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, destination / name)
+            if control_pin is not None and name == 'n3-sdk/rexglue-sdk.json':
+                (destination / name).write_text(json.dumps(control_pin, indent=2) + '\n',
+                                                encoding='utf-8')
+            else:
+                shutil.copyfile(source, destination / name)
         (destination / 'n3-sdk.cmake').write_text(sdk_location, encoding='utf-8')
         content = manifest.read_text(encoding='utf-8')
         if content.count('includes = []') != 1:
@@ -204,11 +258,22 @@ def _generate_project(game_root: Path, destination: Path, binary: Path,
 
 
 def configure_command(destination: Path, sdk: Path, compiler: Path | None,
-                      xenos_video_options: bool = False) -> list[str]:
+                      xenos_video_options: bool = False, fps60_control: bool = False,
+                      fps60_sdk: bool = False, vulkan_mission: bool = False) -> list[str]:
+    if fps60_sdk and not fps60_control:
+        raise BootstrapError('--fps60-sdk requires --fps60-control')
+    if vulkan_mission:
+        _require_vulkan_mission(fps60_sdk)
     command = ['cmake', '-S', str(destination), '-B', str(destination / 'out/build'),
                '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
                f'-DCMAKE_PREFIX_PATH={sdk.resolve()}',
                '-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF']
+    if fps60_control:
+        command.append('-DN3_FPS60_CONTROL=ON')
+    if fps60_sdk:
+        command.append('-DN3_FPS60_SDK=ON')
+    if vulkan_mission:
+        command.append('-DN3_VULKAN_MISSION_LIVE=ON')
     if compiler:
         # The clang++ symlink name selects C++ driver/link behavior. Resolving
         # it to clang-21 silently omits libstdc++ from the link command.
@@ -228,21 +293,39 @@ def main() -> int:
     parser.add_argument('--xenos-video-options', action='store_true',
                         help='add the language row and the Video page to the original '
                              'options (Windows copies the game into the private project)')
+    parser.add_argument('--fps60-control', action='store_true',
+                        help='stage the private observation hooks and enable them with --build')
+    parser.add_argument('--fps60-sdk', action='store_true',
+                        help='require the frame control SDK and --fps60-control')
+    parser.add_argument('--vulkan-mission', action='store_true',
+                        help='draw campaign scenes with Vulkan; requires '
+                             '--fps60-control --fps60-sdk and the ten-patch SDK')
     parser.add_argument('--build', action='store_true', help='also configure and build with CMake')
     parser.add_argument('--compiler', type=Path, help='Clang C++ compiler (default: CMake discovery)')
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
+    # The release SDK always includes both graphics patches. Older CLI
+    # invocations without feature flags should build the same player.
+    if not (args.fps60_control or args.fps60_sdk or args.vulkan_mission):
+        args.fps60_control = args.fps60_sdk = args.vulkan_mission = True
+    if args.fps60_sdk and not args.fps60_control:
+        parser.error('--fps60-sdk requires --fps60-control')
+    if args.vulkan_mission and not args.fps60_sdk:
+        parser.error('--vulkan-mission requires --fps60-control --fps60-sdk')
     if args.jobs < 1 or args.jobs > 32:
         parser.error('--jobs must be between 1 and 32')
     try:
         expected = json.loads((repo_root / 'config/supported-game.json').read_text(encoding='utf-8'))
         destination = prepare_project(args.game_root, args.sdk, args.destination,
                                       repo_root / 'local', expected, repo_root,
-                                      xenos_video_options=args.xenos_video_options)
+                                      xenos_video_options=args.xenos_video_options,
+                                      fps60_control=args.fps60_control, fps60_sdk=args.fps60_sdk,
+                                      vulkan_mission=args.vulkan_mission)
         if args.build:
             try:
                 _run(configure_command(destination, args.sdk, args.compiler,
-                                       args.xenos_video_options))
+                                       args.xenos_video_options, args.fps60_control, args.fps60_sdk,
+                                       args.vulkan_mission))
                 _run(['cmake', '--build', str(destination / 'out/build'),
                       '--parallel', str(args.jobs)])
             except BootstrapError as exc:

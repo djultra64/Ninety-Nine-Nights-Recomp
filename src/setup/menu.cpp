@@ -21,7 +21,7 @@ using std::size_t;
 
 constexpr unsigned kFirstTextId = 1945;
 constexpr unsigned kDisplayModeLabel = 1949;
-constexpr unsigned kLastTextId = 1957;
+constexpr unsigned kLastTextId = 1959;
 constexpr size_t kMaxBytes = 128 * 1024 * 1024;
 constexpr Word kMaxTokens = 1'000'000;
 constexpr Word kMaxSources = 4096;
@@ -137,7 +137,7 @@ struct Menu {
   std::map<size_t, Tokens> additions;
   Word count;
 
-  explicit Menu(View input) {
+  explicit Menu(View input, bool upgrade = false) {
     if (input.size() > kMaxBytes) throw std::runtime_error("Options menu too large");
     Reader reader{input};
     count = reader.ReadWord();
@@ -168,24 +168,25 @@ struct Menu {
     }
     for (size_t i = 0; i < tokens.size(); ++i) {
       if (tokens[i].source >= sources) throw std::runtime_error("Invalid menu source index");
-      if (tokens[i].kind == 5) CheckId(i);
+      if (tokens[i].kind == 5) CheckId(i, upgrade);
       if (tokens[i].text == "ADDITEM") IndexItem(i);
     }
   }
 
-  void CheckId(size_t i) {
+  void CheckId(size_t i, bool upgrade) {
     const Word id = tokens[i].number;
     // Also reject stray references which would resolve to a new control.
-    if ((id >= 0x03905009 && id <= 0x0390500f) || (id >= 0x03901008 && id <= 0x0390100e) ||
+    if (id == 0x03905010 || id == 0x0390100f || id == 0x0390400e ||
+        (!upgrade && ((id >= 0x03905009 && id <= 0x0390500f) || (id >= 0x03901008 && id <= 0x0390100e) ||
         (id >= 0x03904008 && id <= 0x0390400d) || id == 0x0380500b ||
-        id == 0x0380500c || id == 0x03804006) {
+        id == 0x0380500c || id == 0x03804006))) {
       throw std::runtime_error("Option class ID already in use");
     }
     if (i < 2 || tokens[i - 1].text != "=") return;
     if (tokens[i - 2].text == "CLASSID" && !classes.insert(id).second) {
       throw std::runtime_error("Duplicate option class ID");
     }
-    if (tokens[i - 2].text == "TEXTID" && id >= kFirstTextId && id <= kLastTextId) {
+    if (tokens[i - 2].text == "TEXTID" && id >= (upgrade ? 1958u : kFirstTextId) && id <= kLastTextId) {
       throw std::runtime_error("Option text ID already in use");
     }
   }
@@ -296,10 +297,13 @@ constexpr Row kRows[] = {
      0x0390500e, 0x0390100d, 0x0390400c, 1954, 254, true},
     {"IM_OptionAnisotropic", "BT_OptionAnisotropic", "TT_OptionAnisotropicValue",
      0x0390500f, 0x0390100e, 0x0390400d, 1956, 298, true},
+    {"IM_OptionDrawDistance", "BT_OptionDrawDistance", "TT_OptionDrawDistanceValue",
+     0x03905010, 0x0390100f, 0x0390400e, 1958, 342, true},
 };
 
-void AddRows(Menu& menu, Layer layer) {
+void AddRows(Menu& menu, Layer layer, bool upgrade = false) {
   for (const auto& row : kRows) {
+    if (upgrade && row.label != 1958) continue;
     menu.AddItem(layer, 0x03905001, row.image, 430, row.y);
     menu.AddItem(layer, 0x03901001, row.button, 458, row.y + 4);
     // Value attachments use the button's source metadata.
@@ -309,8 +313,9 @@ void AddRows(Menu& menu, Layer layer) {
     }
   }
   // Declarations for the page controls precede the three graphics controls.
-  for (auto index : {0, 1, 5, 6, 2, 3, 4}) {
+  for (auto index : {0, 1, 5, 6, 7, 2, 3, 4}) {
     const auto& row = kRows[index];
+    if (upgrade && row.label != 1958) continue;
     const bool mode = row.label == kDisplayModeLabel;
     menu.AddControl(layer, "IMAGE", "IM_OptionBGM", row.imageName, row.image, 0, row.hidden);
     menu.AddControl(layer, "BUTTON", "BT_OptionBGM", row.buttonName, row.button,
@@ -372,27 +377,27 @@ Labels OptionLabels(View language) {
   if (language == "ENG") {
     return {"Resolution (restart)", "1080p", "Anti-aliasing (restart)", "Off",
             "Display mode", "Fullscreen", "Language (restart)", "English",
-            "Video", "VSync", "On", "Anisotropic filtering", "4x"};
+            "Video", "VSync", "On", "Anisotropic filtering", "4x", "Draw distance", "1x"};
   }
   if (language == "FRA") {
     return {"R\xe9solution (relance)", "1080p", "Anticr\xe9nelage (relance)", "Off",
             "Mode d\x92" "affichage", "Plein \xe9" "cran", "Langue (relance)", "Fran\xe7" "ais",
-            "Vid\xe9o", "VSync", "Activ\xe9", "Filtrage anisotrope", "4x"};
+            "Vid\xe9o", "VSync", "Activ\xe9", "Filtrage anisotrope", "4x", "Distance d'affichage", "1x"};
   }
   if (language == "GER") {
     return {"Aufl\xf6sung (Neustart)", "1080p", "Kantengl\xe4ttung (Neustart)", "Off",
             "Anzeigemodus", "Vollbild", "Sprache (Neustart)", "Deutsch",
-            "Video", "VSync", "Ein", "Anisotrope Filterung", "4x"};
+            "Video", "VSync", "Ein", "Anisotrope Filterung", "4x", "Sichtweite", "1x"};
   }
   if (language == "ITA") {
     return {"Risoluzione (riavvio)", "1080p", "Antialiasing (riavvio)", "Off",
             "Modalit\xe0 schermo", "Schermo intero", "Lingua (riavvio)", "Italiano",
-            "Video", "VSync", "Attivato", "Filtro anisotropico", "4x"};
+            "Video", "VSync", "Attivato", "Filtro anisotropico", "4x", "Distanza visiva", "1x"};
   }
   if (language == "SPA") {
     return {"Resoluci\xf3n (reinicio)", "1080p", "Antialiasing (reinicio)", "Off",
             "Modo de pantalla", "Pantalla completa", "Idioma (reinicio)", "Espa\xf1ol",
-            "V\xed" "deo", "VSync", "Activado", "Filtro anis\xf3tropo", "4x"};
+            "V\xed" "deo", "VSync", "Activado", "Filtro anis\xf3tropo", "4x", "Distancia de dibujado", "1x"};
   }
   throw std::runtime_error("Unsupported text table language");
 }
@@ -421,6 +426,26 @@ void CheckTextIds(View text) {
 }
 
 }  // namespace
+
+std::string UpgradeMenu(std::string_view original) {
+  Menu menu(original, true);
+  const auto resolution = Node(menu.tokens, "IMAGE", "IM_OptionResolution");
+  const auto last = menu.attachments.at(0x0390400d);
+  if (last >= menu.tokens.size() || menu.tokens.at(last + std::size(kItem)).text != "}")
+    throw std::runtime_error("Unexpected previous Video menu");
+  AddRows(menu, {last + std::size(kItem),
+                 static_cast<size_t>(resolution.data() - menu.tokens.data())}, true);
+  return menu.Encode();
+}
+
+std::string UpgradeLanguage(std::string_view original, std::string_view language) {
+  const auto labels = OptionLabels(language);
+  std::string result(original);
+  for (unsigned id = 1958; id <= kLastTextId; ++id) {
+    result += std::to_string(id) + " \"" + std::string(labels[id - kFirstTextId]) + "\"\r\n";
+  }
+  return result;
+}
 
 std::string PrepareMenu(std::string_view original) {
   Menu menu(original);

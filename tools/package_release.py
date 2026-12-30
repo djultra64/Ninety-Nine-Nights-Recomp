@@ -36,6 +36,25 @@ SDK_LEGAL = (
 EXTRA_LEGAL = ("sha256/LICENSE", "REXGLUE-THIRD-PARTY.md", "disasm/rexglue-NOTICE.txt")
 APP_FILES = ("AppRun", "n3-recomp.desktop", "n3-recomp.png")
 
+SHADERS = (
+    "cloud.frag", "cloud.vert", "cloud_compose.frag", "compose.frag", "compose.vert",
+    "extras.frag", "extras.vert", "extras_volume.frag", "flare.frag", "flare.vert",
+    "focus.frag", "glass.frag", "glass.vert", "glow.frag", "liquid.frag", "liquid.vert",
+    "movie.frag", "ocean.frag", "orb.frag", "orb.vert", "output.frag", "ryvius.frag",
+    "ryvius.vert", "scene.frag", "scene.vert", "screen.frag", "shadow.frag",
+    "shadow.vert", "volume.frag", "water.frag",
+)
+PREPARER_MODULES = (
+    "__init__", "animation", "army", "army_data", "assets", "campaign", "catalog",
+    "cinema", "effect_meshes", "environment", "materials", "mission_report", "models",
+    "particles", "player", "prepare", "props", "report", "rtm", "terrain", "trail", "troops",
+)
+RUNTIME_DATA = (
+    *(f"shaders/{name}.spv" for name in SHADERS),
+    "preparer/recipe", "preparer/run.py", "preparer/tools/__init__.py",
+    *(f"preparer/tools/vulkan_scene/{name}.py" for name in PREPARER_MODULES),
+)
+
 
 def asset(suffix: str) -> str:
     return f"Ninety-Nine-Nights-Recomp-v{VERSION}-{suffix}"
@@ -43,10 +62,11 @@ def asset(suffix: str) -> str:
 
 def runtime_names(system: str) -> tuple[str, ...]:
     if system == "windows":
-        libs = (*MODULES, "rexgpu-xenos-d3d12", "rexhid-xinput", "SDL3")
+        libs = (*MODULES, "rexgpu-xenos-d3d12", "rexgpu-xenos-vulkan", "rexhid-xinput", "SDL3",
+                "n3_mission_vulkan")
         return ("n3_recomp.exe", *(f"{lib}.dll" for lib in libs))
     if system == "linux":
-        libs = (*MODULES, "rexgpu-xenos-vulkan")
+        libs = (*MODULES, "rexgpu-xenos-vulkan", "n3_mission_vulkan")
         return ("n3_recomp", "libSDL3.so.0", *(f"lib{lib}.so" for lib in libs))
     raise ValueError(f"unsupported system: {system}")
 
@@ -63,7 +83,7 @@ def program_name(system: str) -> str:
 
 def expected(system: str) -> set[str]:
     return {program_name(system), *DOCUMENTS,
-            *("runtime/" + name for name in runtime_names(system)),
+            *("runtime/" + name for name in (*runtime_names(system), *RUNTIME_DATA)),
             *("licenses/" + name for name in (*sdk_legal(system), *EXTRA_LEGAL))}
 
 
@@ -86,6 +106,13 @@ def validate_binary(path: Path, system: str) -> None:
     raise ValueError(f"not a {system} x86-64 binary: {path}")
 
 
+def validate_shader(path: Path) -> None:
+    with path.open("rb") as stream:
+        header = stream.read(20)
+    if len(header) != 20 or header[:4] != b"\x03\x02\x23\x07" or path.stat().st_size % 4:
+        raise ValueError(f"not a SPIR-V shader: {path}")
+
+
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -96,6 +123,8 @@ def inventory(system: str, program: Path, host: Path, libs: Path, legal: Path) -
     files[program_name(system)] = program
     for i, name in enumerate(runtime_names(system)):
         files["runtime/" + name] = host if i == 0 else libs / name
+    for name in RUNTIME_DATA:
+        files["runtime/" + name] = host.parent / name
     for name in (*sdk_legal(system), *EXTRA_LEGAL):
         files["licenses/" + name] = legal / name
     files["licenses/sha256/LICENSE"] = ROOT / "third_party/sha256/LICENSE"
@@ -106,18 +135,22 @@ def verify(files: dict[str, Path], system: str) -> None:
     difference = set(files) ^ expected(system)
     if difference:
         raise ValueError(f"package inventory differs: {sorted(difference)}")
+    binaries = {program_name(system), *("runtime/" + name for name in runtime_names(system))}
     for name, path in files.items():
-        validate_name(name, system)
-        if not path.is_file() or not path.stat().st_size:
+        if not path.is_file() or (
+            name != "runtime/preparer/tools/__init__.py" and not path.stat().st_size
+        ):
             raise ValueError(f"missing or empty file: {path}")
-        if name == program_name(system) or name.startswith("runtime/"):
+        if name in binaries:
             validate_binary(path, system)
+        elif name.startswith("runtime/shaders/"):
+            validate_shader(path)
         else:
             path.read_text(encoding="utf-8-sig")
 
 
 def executable(name: str) -> bool:
-    return name in ("N3", "AppRun") or name.startswith("runtime/")
+    return name in ("N3", "AppRun") or (name.startswith("runtime/") and name.count("/") == 1)
 
 
 def make_appdir(files: dict[str, Path], directory: Path) -> None:
@@ -167,8 +200,11 @@ def pack(files: dict[str, Path], system: str, output: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--program", type=Path, required=True, help="N3.exe or N3")
-    parser.add_argument("--host", type=Path, required=True, help="n3_recomp.exe or n3_recomp")
+    parser.add_argument("--host", type=Path, required=True,
+                        help="n3_recomp[.exe] beside the staged Open34c libraries, shaders and preparer")
     parser.add_argument("--sdk", type=Path, required=True, help="installed SDK prefix")
+    parser.add_argument("--sdk-pin", type=Path, default=sdk_receipt.PIN_PATH,
+                        help="SDK pin used to build the runtime cohort")
     parser.add_argument("--sdk-source", type=Path, required=True, help="patched SDK checkout")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--appdir", type=Path, help="also stage an AppDir on Linux")
@@ -179,12 +215,8 @@ def main() -> None:
     if args.appdir and system != "linux":
         parser.error("AppDir requires the Linux build")
     sdk = args.sdk.resolve()
-    sdk_receipt.verify_receipt(sdk, sdk_receipt.load_pin(), sys.platform)
-    if system == "linux":
-        libs = (sdk / sdk_receipt.package_dir(sdk, "rexglueConfig.cmake")).parent.parent
-    else:
-        libs = sdk / "bin"
-    files = inventory(system, args.program, args.host, libs, sdk / "licenses")
+    sdk_receipt.verify_receipt(sdk, sdk_receipt.load_pin(args.sdk_pin), sys.platform, args.sdk_pin.name)
+    files = inventory(system, args.program, args.host, args.host.parent, sdk / "licenses")
     files["licenses/REXGLUE-THIRD-PARTY.md"] = args.sdk_source / "docs/site/pages/appendix/third-party.md"
     files["licenses/disasm/rexglue-NOTICE.txt"] = sdk / "bin/rexglue-NOTICE.txt"
     pack(files, system, args.output)

@@ -70,7 +70,7 @@ class ReleaseFilesTest(unittest.TestCase):
 
     def test_inputs_are_explicit(self):
         from tools import package_release as package
-        for system, count in (("windows", 18), ("linux", 17)):
+        for system, count in (("windows", 20), ("linux", 18)):
             payload = package.runtime_names(system)
             self.assertEqual(len(set(payload)), count)
             self.assertIn("n3_recomp.exe" if system == "windows" else "n3_recomp", payload)
@@ -81,10 +81,40 @@ class ReleaseFilesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             package.runtime_names("unknown")
 
+    def test_open34c_payload_is_staged_beside_the_host(self):
+        from tools import package_release as package
+
+        root = Path("build")
+        for system, module, host in (
+            ("windows", "n3_mission_vulkan.dll", "n3_recomp.exe"),
+            ("linux", "libn3_mission_vulkan.so", "n3_recomp"),
+        ):
+            with self.subTest(system=system):
+                files = package.inventory(system, Path("launcher"), root / host, root, Path("licenses"))
+                for name in (module, "shaders/scene.vert.spv", "preparer/recipe",
+                             "preparer/run.py", "preparer/tools/__init__.py",
+                             "preparer/tools/vulkan_scene/prepare.py"):
+                    self.assertIn("runtime/" + name, files)
+                    self.assertEqual(files["runtime/" + name], root / name)
+
+    def test_spirv_header_is_required(self):
+        from tools import package_release as package
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            shader = Path(folder) / "scene.vert.spv"
+            shader.write_bytes(b"not a shader")
+            with self.assertRaisesRegex(ValueError, "SPIR-V"):
+                package.validate_shader(shader)
+            shader.write_bytes(bytes.fromhex("03022307 00000100 00000000 01000000 00000000"))
+            package.validate_shader(shader)
+
     def test_unsafe_or_unlisted_files_fail_validation(self):
         from tools import package_release as package
         for name in ("../N3.exe", "runtime/../N3.exe", "default.xex", "private.bin",
-                     "runtime/anything.dll", "user/player", "logs/run.log", "game/data/Menu/a.uitb",
+                     "runtime/anything.dll", "runtime/shaders/derived.frag.spv",
+                     "runtime/preparer/tools/vulkan_scene/unlisted.py", "user/player", "logs/run.log",
+                     "game/data/Menu/a.uitb",
                      "licenses/FFmpeg/extra.cpp", "runtime/TracyClient.dll", "runtime/rexglue.exe"):
             with self.subTest(file=name), self.assertRaises(ValueError):
                 package.validate_name(name, "windows")

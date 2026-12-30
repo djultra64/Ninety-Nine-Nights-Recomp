@@ -4,14 +4,14 @@
 
 <p align="center">
   Play the Xbox 360 version of <strong>Ninety-Nine Nights</strong> natively on Windows and Linux.<br>
-  By <a href="https://github.com/djultra64"><strong>djultra64</strong></a> · <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.1.1">v0.1.1</a> · Experimental<br>
+  By <a href="https://github.com/djultra64"><strong>djultra64</strong></a> · <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.0">v0.2.0</a> · Experimental<br>
   <strong>Bring your own USA / Europe Xbox 360 copy (media ID <code>5D48689C</code>).</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-windows-x64.zip"><img alt="Download for Windows x64 (ZIP)" src="https://img.shields.io/badge/Windows_x64-ZIP-22649b?style=for-the-badge"></a>
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-linux-x86_64.AppImage"><img alt="Download for Linux x86-64 (AppImage)" src="https://img.shields.io/badge/Linux-AppImage-9c3933?style=for-the-badge"></a>
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.1.1/Ninety-Nine-Nights-Recomp-v0.1.1-linux-x86_64.tar.gz"><img alt="Download for Linux x86-64 (tar.gz)" src="https://img.shields.io/badge/Linux-tar.gz-875b25?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.0/Ninety-Nine-Nights-Recomp-v0.2.0-windows-x64.zip"><img alt="Download for Windows x64 (ZIP)" src="https://img.shields.io/badge/Windows_x64-ZIP-22649b?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.0/Ninety-Nine-Nights-Recomp-v0.2.0-linux-x86_64.AppImage"><img alt="Download for Linux x86-64 (AppImage)" src="https://img.shields.io/badge/Linux-AppImage-9c3933?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.0/Ninety-Nine-Nights-Recomp-v0.2.0-linux-x86_64.tar.gz"><img alt="Download for Linux x86-64 (tar.gz)" src="https://img.shields.io/badge/Linux-tar.gz-875b25?style=for-the-badge"></a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 ## Features
 
-- **Native PC builds.** The ReXGlue Xenos renderer uses Direct3D 12 on Windows and Vulkan on Linux.
+- **Native PC builds.** A new Vulkan renderer draws campaign battles on Windows and Linux. It builds terrain, troops, lighting and effects from your own copy of the game and interpolates movement between simulation updates.
 - **Original combat timing.** The game targets 40 updates per second in battle. Menus and cutscenes follow their own timing.
 - **In-game graphics menu.** Open **Options → Video** from the title screen or pause menu. Switch between fullscreen and windowed play, toggle VSync and adjust texture filtering up to 16×.
 - **Four resolution presets.** Choose 720p, 1080p, 1440p or 4K. Smooth edges with FXAA or use supersampling at resolutions up to 1440p.
@@ -39,8 +39,10 @@
 
 ## How to play
 
+**New in 0.2.0** · Install Python 3.11 or newer for campaign preparation. On Windows, add `python.exe` to PATH. On Linux, make sure `python3` is available. The first launch prepares 36 maps from your copy. Keep the window open until preparation finishes. When updating, keep your `recompdata` folder. The game updates the Video menu and reuses your saves.
+
 > [!IMPORTANT]
-> Use an unmodified **USA / Europe** copy with title ID `4D5307DB` and media ID `5D48689C`. Allow **6 GiB** for installation, plus space for the graphics cache.
+> Use an unmodified **USA / Europe** copy with title ID `4D5307DB` and media ID `5D48689C`. Allow **10 GiB** for installation, plus space for the graphics cache.
 
 ### Standalone
 
@@ -64,28 +66,12 @@
 
 ## Graphics
 
-Open **Options → Video**. The default resolution is **1080p**. If large battles slow down, try **720p** with anti-aliasing **Off**.
+Open **Options → Video**. The default is **1080p** on desktop and **720p** on Steam Deck. **Draw distance** offers 1×, 1.5× and 2×. It changes visual detail without spawning enemies early. If large battles slow down, try **720p** with anti-aliasing **Off**.
 
 - **Change during play** — display mode, VSync and anisotropic filtering.
 - **Restart to apply** — resolution, anti-aliasing and language. You’ll find **Language** on the main **Options** page.
 
 A `*` marks a saved change that needs a restart. A `!` means the game couldn’t save or apply a setting.
-
-<details>
-<summary><strong>Internal resolution by preset</strong></summary>
-
-The renderer works in whole multiples of 720p. For the 1080p preset, it renders at 2560 × 1440 and scales down to 1920 × 1080. SSAA raises the internal resolution by one more step.
-
-| Output | AA off or FXAA | SSAA |
-| --- | ---: | ---: |
-| 720p | 1280 × 720 | 2560 × 1440 |
-| 1080p | 2560 × 1440 | 3840 × 2160 |
-| 1440p | 2560 × 1440 | 3840 × 2160 |
-| 4K | 3840 × 2160 | Unavailable |
-
-In windowed mode, the window shrinks to fit the available desktop space. Use `--windowed` or `--fullscreen` to override the saved display mode for one session.
-
-</details>
 
 ## Controls
 
@@ -109,7 +95,7 @@ Use a 64-bit processor with **x86-64-v2** support and a current graphics driver.
 
 | System | Requirements |
 | --- | --- |
-| Windows | Windows 10 version 1903 or newer, Direct3D 12 and the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) |
+| Windows | Windows 10 version 1903 or newer, Vulkan and the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) |
 | Linux | glibc 2.38 or newer, libstdc++ providing `GLIBCXX_3.4.32` and a Vulkan driver. Vulkan 1.3 is recommended. |
 
 **Back up the `user` folder before updating.** It holds your saves and settings. Keep the entire `recompdata` folder when moving a portable installation to avoid importing the disc again.
@@ -122,7 +108,7 @@ Use a 64-bit processor with **x86-64-v2** support and a current graphics driver.
 
 ## Compatibility and support
 
-This release is **experimental**. Package 0.1.1 uses the same native binaries as 0.1.0. Inphyy’s opening mission has been played on Windows and Linux. Later missions and cutscenes may still have issues. The number of frames you see can drop below the combat update rate, particularly in windowed mode on Windows.
+This release is **experimental**. Performance varies with hardware, resolution and battle size. We have not played through every campaign. Please report missing effects, menu issues or slowdowns with the mission and character.
 
 <details>
 <summary><strong>Setup rejects my copy or the file picker doesn't open</strong></summary>
@@ -151,7 +137,7 @@ Add `--prepare` to import the game and exit. See the [launch options](README.txt
 
 ## Building from source
 
-[ReXGlue 0.15.0](https://github.com/rexglue/rexglue-sdk) translates the PowerPC executable from your disc into native PC code. The [build guide](BUILDING.md) covers both platforms. The player downloads already include the compiled translation, so you can play without Python, a compiler or the SDK.
+[ReXGlue 0.15.0](https://github.com/rexglue/rexglue-sdk) translates the PowerPC executable from your disc into native PC code. The [build guide](BUILDING.md) covers both platforms. The player downloads already include the compiled translation, so you can play without a compiler or the SDK.
 
 The original executable, game assets, extracted shaders and generated game source files are excluded from the repository and downloads.
 

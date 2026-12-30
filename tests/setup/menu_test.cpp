@@ -38,7 +38,7 @@ void TestLanguages() {
                        "1949 \"Display mode\"\r\n1950 \"Fullscreen\"\r\n"
                        "1951 \"Language (restart)\"\r\n1952 \"English\"\r\n"
                        "1953 \"Video\"\r\n1954 \"VSync\"\r\n1955 \"On\"\r\n"
-                       "1956 \"Anisotropic filtering\"\r\n1957 \"4x\"\r\n",
+                       "1956 \"Anisotropic filtering\"\r\n1957 \"4x\"\r\n1958 \"Draw distance\"\r\n1959 \"1x\"\r\n",
         "preserve original bytes and append thirteen settings");
   Check(PrepareLanguage("", "FRA").contains("1949 \"Mode d\x92" "affichage\"\r\n"
                                             "1950 \"Plein \xe9" "cran\"\r\n"),
@@ -51,7 +51,7 @@ void TestLanguages() {
   Check(PrepareLanguage("", "SPA").contains("1952 \"Espa\xf1ol\"\r\n1953 \"V\xed" "deo\"\r\n"),
         "Spanish accented language and video labels");
 
-  for (int id = 1945; id <= 1957; ++id) {
+  for (int id = 1945; id <= 1959; ++id) {
     const auto conflict = original + "\n \t" + std::to_string(id) + "\t\"Used\"";
     ExpectError([&] { PrepareLanguage(conflict, "ENG"); }, "duplicate text ID");
   }
@@ -186,7 +186,7 @@ MenuWriter Sample() {
 void TestLayout() {
   const auto input = Sample();
   const auto result = PrepareMenu(input.Finish());
-  Check(result.starts_with(Big(input.count + 23 * 13 + 9 * 17 + 14 * 20)),
+  Check(result.starts_with(Big(input.count + 26 * 13 + 10 * 17 + 16 * 20)),
         "update the token count for all attachments and controls");
   Check(result.ends_with(Big(2) + Text("first") + Text("second\xff") + Big(0)),
         "retain the source table and footer");
@@ -217,6 +217,7 @@ void TestLayout() {
   row(0x0390500b, 0x0390100a, 0x0390400a, 210, 830);
   row(0x0390500e, 0x0390100d, 0x0390400c, 254);
   row(0x0390500f, 0x0390100e, 0x0390400d, 298);
+  row(0x03905010, 0x0390100f, 0x0390400e, 342);
   focus.Token("}", 2);
   Check(result.contains(focus.body), "focus order, positions and source lines of added rows");
 

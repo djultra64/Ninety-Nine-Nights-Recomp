@@ -20,14 +20,15 @@ int main() {
   assert(!DecodeResolutionEvent(0x03901009, 9));
   assert(!DecodeResolutionEvent(0x0390100a, 9));
 
-  // Language on the first page and the five rows of the Video page.
+  // Language on the first page and the six rows of the Video page.
   const struct { unsigned control; VideoRow row; } rows[]{
       {0x03901008, VideoRow::Resolution},
       {0x03901009, VideoRow::AntiAliasing},
       {0x0390100a, VideoRow::DisplayMode},
       {0x0390100b, VideoRow::Language},
       {0x0390100d, VideoRow::VSync},
-      {0x0390100e, VideoRow::Anisotropic}};
+      {0x0390100e, VideoRow::Anisotropic},
+      {0x0390100f, VideoRow::DrawDistance}};
   for (const auto& button : rows) {
     const auto left = DecodeVideoEvent(button.control, 8);
     assert(left && left->row == button.row && left->direction == ResolutionDirection::Previous);
@@ -45,5 +46,8 @@ int main() {
   // The Video entry is navigation, not a row with a value.
   assert(!VideoRowOf(0x0390100c));
   assert(!DecodeVideoEvent(0x0390100c, 9));
-  assert(!DecodeVideoEvent(0x0390100f, 9));
+  assert(!VideoRowOf(0x03901010));
+  assert(!DecodeVideoEvent(0x03901010, 8));
+  assert(!DecodeVideoEvent(0x03901010, 9));
+  assert(!DecodeVideoEvent(0x03901011, 9));
 }

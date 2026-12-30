@@ -31,6 +31,8 @@ std::optional<VideoRow> VideoRowOf(std::uint32_t control) {
       return VideoRow::VSync;
     case kAnisotropicButton:
       return VideoRow::Anisotropic;
+    case kDrawDistanceButton:
+      return VideoRow::DrawDistance;
     default:
       return std::nullopt;
   }

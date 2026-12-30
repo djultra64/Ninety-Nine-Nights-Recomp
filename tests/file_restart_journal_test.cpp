@@ -485,6 +485,49 @@ void TestCompleteRecordResolutionTrial(const fs::path& path) {
   }
 }
 
+void TestDrawDistanceRecord(const fs::path& path) {
+  using n3::settings::DrawDistance;
+  const auto record = path / "resolution.stable";
+  FileRestartJournal disk(path, {k720p, k1080p});
+  Put(record, "N3S5 1920 1080 off fullscreen es on 4\n");
+  assert(disk.LoadStable().draw_distance == DrawDistance::X1);
+  for (const auto& [value, name] : {std::pair{DrawDistance::X1_5, "1.5"}, {DrawDistance::X2, "2"}}) {
+    assert(disk.SaveStableVideo(k1080p, AntiAliasing::Off, kFull, Language::Spanish, true,
+                                Anisotropic::X4, value));
+    assert(Get(record) == std::string("N3S6 1920 1080 off fullscreen es on 4 ") + name + " 100\n");
+    assert(disk.LoadStable().draw_distance == value);
+  }
+  // Older writers keep it.
+  assert(disk.SaveStable(k720p));
+  assert(Get(record) == "N3S6 1280 720 off fullscreen es on 4 2 100\n");
+  // The default stays in the format earlier builds read.
+  assert(disk.SaveStableVideo(k1080p, AntiAliasing::Off, kFull, Language::Spanish, true,
+                              Anisotropic::X4, DrawDistance::X1));
+  assert(Get(record) == "N3S5 1920 1080 off fullscreen es on 4\n");
+  assert(!disk.SaveStableVideo(k1080p, AntiAliasing::Off, kFull, Language::Spanish, true,
+                               Anisotropic::X4, static_cast<DrawDistance>(3)));
+  using n3::settings::MinimapSize;
+  for (const auto& [value, name] : {std::pair{MinimapSize::X125, "125"}, {MinimapSize::X150, "150"}}) {
+    assert(disk.SaveStableVideo(k1080p, AntiAliasing::Off, kFull, Language::Spanish, true,
+                                Anisotropic::X4, DrawDistance::X1, value));
+    assert(Get(record) == std::string("N3S6 1920 1080 off fullscreen es on 4 1 ") + name + "\n");
+    assert(disk.LoadStable().minimap_size == value);
+  }
+  assert(disk.SaveStable(k720p));
+  assert(Get(record) == "N3S6 1280 720 off fullscreen es on 4 1 150\n");
+  assert(!disk.SaveStableVideo(k1080p, AntiAliasing::Off, kFull, Language::Spanish, true,
+                               Anisotropic::X4, DrawDistance::X1, static_cast<MinimapSize>(3)));
+  for (const auto* bad : {"N3S6 1920 1080 off fullscreen es on 4 2\n",
+                          "N3S6 1920 1080 off fullscreen es on 4 2 110\n",
+                          "N3S6 1920 1080 off fullscreen es on 4\n",
+                          "N3S6 1920 1080 off fullscreen es on 4 3\n",
+                          "N3S6 1920 1080 off fullscreen es on 4 1.5x\n"}) {
+    Put(record, bad);
+    assert(disk.LoadStable().status == JournalStatus::Corrupt);
+  }
+  fs::remove(record);
+}
+
 }  // namespace
 
 int main() {
@@ -574,5 +617,6 @@ int main() {
   TestDisplayModeRecord(path);
   TestCompleteVideoRecord(path);
   TestCompleteRecordResolutionTrial(path);
+  TestDrawDistanceRecord(path);
   fs::remove_all(path);
 }

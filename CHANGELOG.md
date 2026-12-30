@@ -1,5 +1,27 @@
 # Release history
 
+## [0.2.0](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.0)
+
+**The biggest change in 0.2.0 is how Ninety-Nine Nights draws a battle.** The previous PC builds translated the Xbox 360 graphics commands for each frame. Now a dedicated Vulkan renderer builds the battlefield on Windows and Linux from terrain, characters, formations and effects prepared from your own disc.
+
+When a charge fills the screen, the renderer follows the positions and poses of the troops between game updates. Combat still advances at **40 updates per second**. The renderer can draw intermediate frames for smoother movement on faster displays, without speeding up attacks or enemy AI. The original graphics path still handles parts of the interface and can take over when needed. During supported scenes, the game skips drawing the original world a second time behind the new one.
+
+### What to look for
+
+- **Longer views across the battlefield.** Try **Options → Video → Draw distance** at 1.5× or 2×. It changes visible detail and distant scenery while keeping encounter triggers intact. Start at 1× on handhelds.
+- **A more consistent minimap.** Terrain and markers now share one automatically sized view across both map formats.
+- **Cinematics and pickups.** Adjusted depth of field and the edges of the black bars. Added the 3D models for dropped inventory items alongside their particles.
+- **Steam on Linux.** Improved controller detection when launching through Steam. Steam Deck defaults to 720p.
+
+### Before you play
+
+1. Install a current **Vulkan driver** and **Python 3.11 or newer** for campaign preparation. On Windows, make sure `python.exe` is on PATH. On Linux, make sure `python3` is available.
+2. Back up your `user` folder. Keep `recompdata` when upgrading. A complete 0.1.1 installation can update the Video menu without another disc import.
+3. For a fresh install, allow **10 GiB** plus room for graphics caches. Bring your own unmodified USA / Europe Xbox 360 copy (title ID `4D5307DB`, media ID `5D48689C`). Easy Setup accepts an ISO or the extracted game folder.
+4. Let the first launch finish preparing **36 maps**. Later launches reuse the local cache.
+
+**Experimental release.** Frame rate varies with GPU, resolution and battle size. The full campaign has not been playtested on every device. If you see a rendering issue, please include the character, mission, graphics settings and GPU in your report.
+
 ## [0.1.1](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.1.1)
 
 RecompLauncher can now choose how the game opens on Windows and Linux.

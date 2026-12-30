@@ -2,8 +2,8 @@
 
 1 ICON "n3-recomp.ico"
 1 VERSIONINFO
- FILEVERSION 0,1,0,0
- PRODUCTVERSION 0,1,0,0
+ FILEVERSION 0,2,0,0
+ PRODUCTVERSION 0,2,0,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS 0
  FILEOS VOS_NT_WINDOWS32
@@ -16,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "djultra64"
             VALUE "FileDescription", "Ninety-Nine Nights Recomp"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "0.2.0"
             VALUE "InternalName", "N3"
             VALUE "LegalCopyright", "Copyright (c) 2026 djultra64"
             VALUE "OriginalFilename", "N3.exe"
             VALUE "ProductName", "Ninety-Nine Nights Recomp"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", "0.2.0"
         END
     END
     BLOCK "VarFileInfo"

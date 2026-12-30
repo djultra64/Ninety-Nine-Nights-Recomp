@@ -8,7 +8,7 @@
       "id": "game",
       "role": "game",
       "label": "Your Ninety-Nine Nights Xbox 360 ISO or extracted folder (USA / Europe)",
-      "help": "Use an unmodified copy with media ID 5D48689C. Choose the .iso or the folder containing default.xex and data. Allow 6 GiB plus room for caches.",
+      "help": "Use an unmodified copy with media ID 5D48689C. Choose the .iso or the folder containing default.xex and data. Allow 10 GiB plus room for caches.",
       "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
       "check": { "ids": ["4D5307DB"] },
       "dumps": [{ "name": "5D48689C", "size": 7834894336, "crc32": "21747a13" }]
@@ -62,14 +62,14 @@
     "windows": {
       "version": "10.0.18362",
       "graphics": { "d3d12": "11_0" },
-      "minimum": { "os": "Windows 10 version 1903 or newer", "gpu": "Direct3D 12" }
+      "minimum": { "os": "Windows 10 version 1903 or newer, Python 3.11+", "gpu": "Vulkan" }
     },
     "linux": {
       "glibc": "2.38",
-      "minimum": { "os": "glibc 2.38 or newer, libstdc++ providing GLIBCXX_3.4.32", "gpu": "A Vulkan driver" },
+      "minimum": { "os": "Python 3.11+, glibc 2.38 or newer, libstdc++ providing GLIBCXX_3.4.32", "gpu": "A Vulkan driver" },
       "recommended": { "gpu": "Vulkan 1.3" }
     },
-    "minimum": { "cpu": "64-bit x86 processor with x86-64-v2 support", "storage": "6 GiB for the installed game, plus room for caches" },
+    "minimum": { "cpu": "64-bit x86 processor with x86-64-v2 support", "storage": "10 GiB for the installed game, plus room for caches" },
     "notes": "Use a current graphics driver. Windows requires the Visual C++ x64 runtime. A controller is recommended. Combat runs at the original 40 updates per second."
   },
   "exit_codes": {

@@ -185,6 +185,8 @@ constexpr std::array<const char*, 2> kModeNames{"fullscreen", "windowed"};
 constexpr std::array<const char*, 5> kLanguageNames{"en", "de", "fr", "es", "it"};
 constexpr std::array<const char*, 2> kVsyncNames{"off", "on"};
 constexpr std::array<const char*, 5> kAnisotropicNames{"off", "2", "4", "8", "16"};
+constexpr std::array<const char*, 3> kDrawDistanceNames{"1", "1.5", "2"};
+constexpr std::array<const char*, 3> kMinimapNames{"100", "125", "150"};
 
 AntiAliasing Allowed(Resolution output, AntiAliasing aa) {
   return output == kFourK && aa == AntiAliasing::Ssaa ? AntiAliasing::Off : aa;
@@ -210,6 +212,8 @@ struct StableRecord {
   std::optional<Language> language{};  // N3S4 and later.
   bool vsync = true;
   Anisotropic anisotropic = Anisotropic::X4;
+  DrawDistance draw_distance = DrawDistance::X1;  // N3S6.
+  MinimapSize minimap_size = MinimapSize::X100;   // N3S6.
 };
 
 // A whole token of decimal digits: no sign and nothing attached.
@@ -225,7 +229,7 @@ std::optional<StableRecord> ParseStable(const std::string& text) {
   std::istringstream in(text);
   std::string magic, width_token, height_token;
   if (!(in >> magic >> width_token >> height_token) || magic.size() != 4 ||
-      !magic.starts_with("N3S") || magic[3] < '1' || magic[3] > '5')
+      !magic.starts_with("N3S") || magic[3] < '1' || magic[3] > '6')
     return std::nullopt;
   const char version = magic[3];
   const auto width = Dimension(width_token);
@@ -251,7 +255,7 @@ std::optional<StableRecord> ParseStable(const std::string& text) {
     record.language = Parse<Language>(kLanguageNames, name);
     if (!record.language) return std::nullopt;
   }
-  if (version == '5') {
+  if (version >= '5') {
     std::string vsync_name, af_name;
     if (!(in >> vsync_name >> af_name)) return std::nullopt;
     const auto vsync = Parse<bool>(kVsyncNames, vsync_name);
@@ -260,13 +264,26 @@ std::optional<StableRecord> ParseStable(const std::string& text) {
     record.vsync = *vsync;
     record.anisotropic = *anisotropic;
   }
+  if (version >= '6') {
+    std::string distance_name, minimap_name;
+    in >> distance_name >> minimap_name;
+    const auto distance = Parse<DrawDistance>(kDrawDistanceNames, distance_name);
+    const auto minimap = Parse<MinimapSize>(kMinimapNames, minimap_name);
+    if (!distance || !minimap) return std::nullopt;
+    record.draw_distance = *distance;
+    record.minimap_size = *minimap;
+  }
   if (!End(in)) return std::nullopt;
   return record;
 }
 
-// Keep the older formats for partial records. An N3S4 input is saved as N3S5.
+// Keep the older formats for partial records. An N3S4 input is saved as N3S5,
+// and only a draw distance or a minimap size other than the original needs N3S6,
+// which earlier builds reject.
 bool WriteStable(const std::filesystem::path& directory, const StableRecord& record) {
-  std::string content = record.language ? "N3S5 " :
+  const bool extended = record.draw_distance != DrawDistance::X1 ||
+                        record.minimap_size != MinimapSize::X100;
+  std::string content = record.language ? (extended ? "N3S6 " : "N3S5 ") :
                         record.mode ? "N3S3 " : record.aa ? "N3S2 " : "N3S1 ";
   content += std::to_string(record.output.width) + " " + std::to_string(record.output.height);
   if (record.aa) content += std::string(" ") + kAaNames[static_cast<std::size_t>(*record.aa)];
@@ -275,6 +292,9 @@ bool WriteStable(const std::filesystem::path& directory, const StableRecord& rec
     content += std::string(" ") + kLanguageNames[static_cast<std::size_t>(*record.language)] +
                " " + kVsyncNames[record.vsync] +
                " " + kAnisotropicNames[static_cast<std::size_t>(record.anisotropic)];
+    if (extended)
+      content += std::string(" ") + kDrawDistanceNames[static_cast<std::size_t>(record.draw_distance)] +
+                 " " + kMinimapNames[static_cast<std::size_t>(record.minimap_size)];
   }
   content += "\n";
 #ifdef _WIN32
@@ -326,7 +346,8 @@ StableRead FileRestartJournal::LoadStable() {
   if (!record || !Supports(record->output)) return {JournalStatus::Corrupt, std::nullopt};
   return {JournalStatus::Present, record->output, record->aa.value_or(AntiAliasing::Off),
           record->mode.value_or(DisplayMode::Fullscreen), record->language.value_or(Language::English),
-          record->vsync, record->anisotropic};
+          record->vsync, record->anisotropic, record->draw_distance,
+          record->minimap_size};
 }
 
 bool FileRestartJournal::Write(const ResolutionPending& value) {
@@ -373,11 +394,15 @@ bool FileRestartJournal::SaveStableVideo(Resolution output, AntiAliasing aa, Dis
 }
 
 bool FileRestartJournal::SaveStableVideo(Resolution output, AntiAliasing aa, DisplayMode mode,
-                                         Language language, bool vsync, Anisotropic anisotropic) {
+                                         Language language, bool vsync, Anisotropic anisotropic,
+                                         DrawDistance draw_distance, MinimapSize minimap_size) {
   if (!Supports(output) || !Named(aa, kAaNames) || Allowed(output, aa) != aa ||
       !Named(mode, kModeNames) || !Named(language, kLanguageNames) ||
-      !Named(anisotropic, kAnisotropicNames)) return false;
-  return WriteStable(directory_, {output, aa, mode, language, vsync, anisotropic});
+      !Named(anisotropic, kAnisotropicNames) ||
+      !Named(draw_distance, kDrawDistanceNames) ||
+      !Named(minimap_size, kMinimapNames)) return false;
+  return WriteStable(directory_, {output, aa, mode, language, vsync, anisotropic, draw_distance,
+                                  minimap_size});
 }
 
 bool FileRestartJournal::Clear() { return ClearPending(directory_); }

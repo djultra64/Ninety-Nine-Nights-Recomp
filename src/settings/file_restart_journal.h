@@ -17,6 +17,10 @@ enum class Language { English, German, French, Spanish, Italian };
 
 enum class Anisotropic { Off, X2, X4, X8, X16 };
 
+enum class DrawDistance { X1, X1_5, X2 };
+
+enum class MinimapSize { X100, X125, X150 };
+
 struct StableRead {
   JournalStatus status;
   std::optional<Resolution> resolution;
@@ -25,6 +29,8 @@ struct StableRead {
   Language language = Language::English;
   bool vsync = true;
   Anisotropic anisotropic = Anisotropic::X4;
+  DrawDistance draw_distance = DrawDistance::X1;
+  MinimapSize minimap_size = MinimapSize::X100;
 };
 
 // Owns only resolution.stable and resolution.pending in a caller-selected
@@ -42,7 +48,9 @@ class FileRestartJournal final : public RestartJournal {
   bool SaveStableVideo(Resolution output, AntiAliasing aa, DisplayMode mode);
   // Replaces the entire record in one write.
   bool SaveStableVideo(Resolution output, AntiAliasing aa, DisplayMode mode,
-                       Language language, bool vsync, Anisotropic anisotropic);
+                       Language language, bool vsync, Anisotropic anisotropic,
+                       DrawDistance draw_distance = DrawDistance::X1,
+                       MinimapSize minimap_size = MinimapSize::X100);
   bool Clear() override;
   bool Supports(Resolution value) const override;
 

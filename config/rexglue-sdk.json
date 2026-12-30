@@ -36,6 +36,14 @@
     {
       "path": "patches/rexglue-v0.15.0-achievement-toast-setting.patch",
       "sha256": "ff5881496db797593674843f50a32370cfba747789a22b1ac0f78e4689dbeb0e"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-n3-frame-control.patch",
+      "sha256": "2c0522822a1b2a2f29c08c79ef0ef4b5f9e96e3a28dc69ba17a56d1ce48df058"
+    },
+    {
+      "path": "patches/rexglue-v0.15.0-n3-mission-vulkan.patch",
+      "sha256": "9a4e8c54dd6e4a54a195bfde31f650678d270f756a78074b1a17bd4b5a59b675"
     }
   ],
   "submodules": {

@@ -41,6 +41,8 @@ VSYNC_LABEL_TEXT_ID = 1954
 VSYNC_VALUE_TEXT_ID = 1955
 ANISOTROPIC_LABEL_TEXT_ID = 1956
 ANISOTROPIC_VALUE_TEXT_ID = 1957
+DRAW_DISTANCE_LABEL_TEXT_ID = 1958
+DRAW_DISTANCE_VALUE_TEXT_ID = 1959
 
 _PREPARED_VIDEO_ROWS = (
     (b"Resolution", (IMAGE_ID, BUTTON_ID, VALUE_ID)),
@@ -54,6 +56,7 @@ _NEW_PAGE_ROWS = (
 _NEW_VIDEO_ROWS = (
     (b"VSync", (0x0390500E, 0x0390100D, 0x0390400C), 254, VSYNC_LABEL_TEXT_ID),
     (b"Anisotropic", (0x0390500F, 0x0390100E, 0x0390400D), 298, ANISOTROPIC_LABEL_TEXT_ID),
+    (b"DrawDistance", (0x03905010, 0x0390100F, 0x0390400E), 342, DRAW_DISTANCE_LABEL_TEXT_ID),
 )
 _ROW_PARTS = (
     (b"IMAGE", b"IM_Option", b"", 430, 0),
@@ -349,7 +352,7 @@ def _require_video_page_template(tokens: list[Token], prepared_rows: tuple[int, 
     texts = Counter(tokens[i].value for i in _property_indices(tokens, b"TEXTID"))
     if (any(texts[identifier] > 1 for identifier in range(LABEL_TEXT_ID, MODE_VALUE_TEXT_ID + 1))
             or any(texts[identifier] for identifier in range(LANGUAGE_LABEL_TEXT_ID,
-                                                            ANISOTROPIC_VALUE_TEXT_ID + 1))):
+                                                            DRAW_DISTANCE_VALUE_TEXT_ID + 1))):
         raise ValueError("candidate text ID already exists")
     if any(texts[identifier] == 0 for identifier in range(LABEL_TEXT_ID, MODE_VALUE_TEXT_ID + 1)):
         raise ValueError("missing text anchor for a prepared video row")
@@ -485,6 +488,15 @@ _XENOS_PAGE_TEXTS = {
 }
 
 
+_XENOS_DRAW_DISTANCE_LABELS = {
+    "ENG": "Draw distance",
+    "FRA": "Distance d'affichage",
+    "GER": "Sichtweite",
+    "ITA": "Distanza visiva",
+    "SPA": "Distancia de dibujado",
+}
+
+
 def _add_unchanged(source: Path, target: Path) -> None:
     """Put an unchanged game file in the private root without exposing the original."""
     if os.name != "nt":
@@ -500,12 +512,8 @@ def _raise(error: OSError) -> None:
     raise error
 
 
-def stage_resolution_resources(original: Path, destination: Path) -> None:
-    """Build a private game root with six replacements and the unchanged files.
-
-    Unchanged files are symlinks on Linux and independent copies on Windows,
-    where the root therefore takes as much disk space as the original.
-    """
+def _replacements(original: Path) -> dict[Path, bytes]:
+    """The six replaced files, built from the game's original ones."""
     menu = Path("data/Menu/uioption.uitb")
     resource = add_anti_aliasing_entry(add_resolution_entry(decode((original / menu).read_bytes())))
     replacements = {menu: encode(add_video_pages(add_display_mode_entry(resource)))}
@@ -520,7 +528,30 @@ def stage_resolution_resources(original: Path, destination: Path) -> None:
             (MODE_LABEL_TEXT_ID, mode_label), (MODE_VALUE_TEXT_ID, fullscreen),
             (LANGUAGE_LABEL_TEXT_ID, language_label), (LANGUAGE_VALUE_TEXT_ID, autonym),
             (VIDEO_TEXT_ID, video), (VSYNC_LABEL_TEXT_ID, "VSync"), (VSYNC_VALUE_TEXT_ID, vsync_on),
-            (ANISOTROPIC_LABEL_TEXT_ID, anisotropic), (ANISOTROPIC_VALUE_TEXT_ID, "4x")))
+            (ANISOTROPIC_LABEL_TEXT_ID, anisotropic), (ANISOTROPIC_VALUE_TEXT_ID, "4x"),
+            (DRAW_DISTANCE_LABEL_TEXT_ID, _XENOS_DRAW_DISTANCE_LABELS[language]),
+            (DRAW_DISTANCE_VALUE_TEXT_ID, "1x")))
+    return replacements
+
+
+def write_replacements(original: Path, destination: Path) -> None:
+    """Write only the replaced files, to lay over an already prepared game."""
+    replacements = _replacements(original)
+    if destination.resolve().is_relative_to(original.resolve()):
+        raise ValueError("private game root must be outside the original")
+    destination.mkdir()
+    for path, data in replacements.items():
+        (destination / path).parent.mkdir(parents=True, exist_ok=True)
+        (destination / path).write_bytes(data)
+
+
+def stage_resolution_resources(original: Path, destination: Path) -> None:
+    """Build a private game root with six replacements and the unchanged files.
+
+    Unchanged files are symlinks on Linux and independent copies on Windows,
+    where the root therefore takes as much disk space as the original.
+    """
+    replacements = _replacements(original)
 
     if destination.resolve().is_relative_to(original.resolve()):
         raise ValueError("private game root must be outside the original")
@@ -548,3 +579,11 @@ def stage_resolution_resources(original: Path, destination: Path) -> None:
                 target.write_bytes(replacements[path])
             else:
                 _add_unchanged(original / path, target)
+
+
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: native_options_resource.py ORIGINAL_GAME NEW_FOLDER")
+    write_replacements(Path(sys.argv[1]), Path(sys.argv[2]))

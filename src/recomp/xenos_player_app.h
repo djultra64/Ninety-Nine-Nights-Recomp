@@ -11,6 +11,9 @@
 #include "recomp/xenos_video_options.h"
 #include "recomp/xenos_video_options_hooks.h"
 #include "xex_guard.h"
+#ifdef N3_VULKAN_MISSION_LIVE
+#include "recomp/campaign_start.h"
+#endif
 
 #include <rex/app/app.h>
 #include <rex/logging/log_category.h>
@@ -126,9 +129,15 @@ inline void ConfigurePlayerEnvironment([[maybe_unused]] const PlayerPaths& paths
 #ifdef __linux__
   // Mesa's shader cache stays with the game's, unless the player moved it.
   setenv("MESA_SHADER_CACHE_DIR", paths.cache.c_str(), 0);
+  // Steam gives its controller, the only one a Steam Deck has, to the game it sees
+  // in front, and it sees X11 windows alone, on a desktop and in its Game Mode.
+  const auto steam = rex::platform::GetEnvironmentValue("SteamGameId");
+  const bool from_steam = steam && !steam->empty() && *steam != "0";
   const auto session = rex::platform::GetEnvironmentValue("XDG_SESSION_TYPE");
   // SDL_VIDEO_DRIVER, SDL_VIDEODRIVER and ui.sdl.video_driver take priority.
-  if (session == "wayland")
+  if (from_steam)
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "x11,wayland", SDL_HINT_DEFAULT);
+  else if (session == "wayland")
     SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "wayland,x11", SDL_HINT_DEFAULT);
 #endif
 }
@@ -201,6 +210,14 @@ class XenosPlayerApp : public Base {
     // An older lock file opens in a folder that takes no new ones.
     if (auto refused = CheckPlayerFoldersWritable(paths)) return Refuse(std::move(*refused));
     ConfigurePlayerEnvironment(paths);
+#ifdef N3_VULKAN_MISSION_LIVE
+    std::string untold;
+    if (const auto code = StartVulkanCampaign(paths, line, untold)) {
+      rex::app::RequestShutdown(*code);
+      if (!untold.empty()) return Refuse(std::move(untold));
+      return rex::Ok();  // The SDK opens the log and ends before it loads a driver.
+    }
+#endif
     return Base::OnConfigure(settings);
   }
 

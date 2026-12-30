@@ -93,7 +93,8 @@ const std::vector<std::uint32_t> kRowObjects{
     0x03906001, 0x03906002, 0x03906003, 0x03906004, 0x03906005, 0x03906006, 0x03905007,
     0x03906007, 0x0390500C, 0x0390100B, 0x0390400B, 0x0390500D, 0x0390100C, 0x03905009,
     0x03901008, 0x03904008, 0x0390500A, 0x03901009, 0x03904009, 0x0390500B, 0x0390100A,
-    0x0390400A, 0x0390500E, 0x0390100D, 0x0390400C, 0x0390500F, 0x0390100E, 0x0390400D};
+    0x0390400A, 0x0390500E, 0x0390100D, 0x0390400C, 0x0390500F, 0x0390100E, 0x0390400D,
+    0x03905010, 0x0390100F, 0x0390400E};
 const std::vector<std::uint32_t> kBandObjects{
     0x03805001, 0x03805002, 0x03804001, 0x03805003, 0x03805004, 0x03804002, 0x03805005,
     0x03805006, 0x03804003, 0x03805009, 0x0380500A, 0x03804005, 0x0380500B, 0x0380500C,
@@ -478,8 +479,10 @@ void TestVideoSaveFailures(const fs::path& profile) {
     // As when the directory cannot be synced after the record was replaced.
     XenosVideoOptions options([](n3::settings::FileRestartJournal& journal, Resolution output,
                                  AntiAliasing aa, DisplayMode mode, Language language, bool vsync,
-                                 Anisotropic anisotropic) {
-      journal.SaveStableVideo(output, aa, mode, language, vsync, anisotropic);
+                                 Anisotropic anisotropic,
+                                 n3::settings::DrawDistance distance,
+                                 n3::settings::MinimapSize minimap) {
+      journal.SaveStableVideo(output, aa, mode, language, vsync, anisotropic, distance, minimap);
       return false;
     });
     options.Load(profile);
@@ -614,7 +617,7 @@ void TestEditSound(const fs::path& profile) {
     if (can_save) {
       options.emplace();
     } else {
-      options.emplace([](auto&, auto, auto, auto, auto, auto, auto) { return false; });
+      options.emplace([](auto&, auto, auto, auto, auto, auto, auto, auto, auto) { return false; });
     }
     options->Load(profile);
     writable = can_write;
@@ -713,10 +716,12 @@ struct ModeScreen {
     late = late_failure;
     options.emplace([this](n3::settings::FileRestartJournal& journal, Resolution output,
                            AntiAliasing aa, DisplayMode mode, Language language, bool vsync,
-                           Anisotropic anisotropic) {
+                           Anisotropic anisotropic,
+                                 n3::settings::DrawDistance distance,
+                                 n3::settings::MinimapSize minimap) {
       ++saves;
       const bool written =
-          journal.SaveStableVideo(output, aa, mode, language, vsync, anisotropic);
+          journal.SaveStableVideo(output, aa, mode, language, vsync, anisotropic, distance, minimap);
       if (unreadable_after_save) denied.emplace(record);
       return written && !late;
     });
@@ -1281,7 +1286,7 @@ void TestGameRoot(const fs::path& work) {
   using n3::recomp::CheckXenosGameRoot;
   // SHA-256 of "abc".
   constexpr auto hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-  const auto root = work / u8"N3 test \u65e5\u672c" / "game";
+  const auto root = work / u8"N3 de prueba \u65e5\u672c" / "game";
   fs::create_directories(root);
   const auto xex = root / "default.xex";
   const auto utf8 = xex.u8string();
@@ -1477,12 +1482,13 @@ constexpr std::uint32_t kUp = 6, kDown = 7;
 const std::set<std::uint32_t> kVideoObjects{
     0x03905009, 0x03901008, 0x03904008, 0x0390500A, 0x03901009, 0x03904009,
     0x0390500B, 0x0390100A, 0x0390400A, 0x0390500E, 0x0390100D, 0x0390400C,
-    0x0390500F, 0x0390100E, 0x0390400D, 0x0380500B, 0x0380500C, 0x03804006};
+    0x0390500F, 0x0390100E, 0x0390400D, 0x03905010, 0x0390100F, 0x0390400E, 0x0380500B,
+    0x0380500C, 0x03804006};
 const std::vector<std::uint32_t> kFirstFocus{0x03901001, 0x03901002, 0x03901003, 0x03901004,
                                              0x03901005, 0x03901006, 0x03901007, 0x0390100B,
                                              0x0390100C};
 const std::vector<std::uint32_t> kVideoFocus{0x03901008, 0x03901009, 0x0390100A, 0x0390100D,
-                                             0x0390100E};
+                                             0x0390100E, 0x0390100F};
 // A bit that neither page owns.
 constexpr std::uint32_t kOtherBit = 0x400;
 
@@ -1610,9 +1616,11 @@ struct Menu {
     late = false;
     options.emplace([this](n3::settings::FileRestartJournal& journal, Resolution output,
                            AntiAliasing aa, DisplayMode mode, Language chosen, bool sync,
-                           Anisotropic anisotropic) {
+                           Anisotropic anisotropic,
+                                 n3::settings::DrawDistance distance,
+                                 n3::settings::MinimapSize minimap) {
       ++saves;
-      return journal.SaveStableVideo(output, aa, mode, chosen, sync, anisotropic) && !late;
+      return journal.SaveStableVideo(output, aa, mode, chosen, sync, anisotropic, distance, minimap) && !late;
     });
     options->SetLanguage(language);
     options->SetDisplayModeRequest([this](DisplayMode mode) {
@@ -2267,6 +2275,43 @@ void TestHeldRows(const fs::path& profile) {
         "the saved choices come back");
 }
 
+void TestDrawDistanceRow(const fs::path& profile) {
+  using n3::recomp::DrawDistanceScale;
+  constexpr std::uint32_t kButton = 0x0390100F, kText = 0x0390400E;
+  Menu menu(profile);
+  menu.Boot("N3S5 1920 1080 off fullscreen en on 4");
+  Check(menu.Text(kText) == "1x" && DrawDistanceScale() == 1.0f, "an earlier record draws at 1x");
+  menu.Press(kVideoButton, kAccept);
+  Check(menu.Stays(kButton, kLeft, kText, "1x") && menu.Moves(kButton, kRight, kText, "1.5x") &&
+            menu.Moves(kButton, kRight, kText, "2x") && menu.Stays(kButton, kRight, kText, "2x") &&
+            DrawDistanceScale() == 1.0f,
+        "three values; arrows alone change nothing in effect");
+  Check(menu.Press(kButton, kAccept) == XenosVideoOptionsAction::Consume &&
+            menu.Saved("N3S6 1920 1080 off fullscreen en on 4 2 100") && DrawDistanceScale() == 2.0f &&
+            menu.Text(kText) == "2x",
+        "accept saves it and takes effect at once");
+  menu.Boot("N3S6 1920 1080 off fullscreen en on 4 1.5 125");
+  Check(menu.Text(kText) == "1.5x" && DrawDistanceScale() == 1.5f, "the saved value boots");
+  menu.Press(kVideoButton, kAccept);
+  Check(menu.Moves(kButton, kRight, kText, "2x") &&
+            menu.Press(kButton, kAccept) == XenosVideoOptionsAction::Consume &&
+            menu.Saved("N3S6 1920 1080 off fullscreen en on 4 2 100"),
+        "saving draw distance resets the legacy minimap field to 100");
+
+  // A menu prepared before the row existed keeps the rest of the Video page.
+  auto rows = kRowObjects;
+  rows.resize(rows.size() - 3);
+  menu.screen.Build(0x100000, rows);
+  menu.Open();
+  Check(menu.page.bound && menu.warnings.empty() &&
+            menu.Press(kVideoButton, kAccept) == XenosVideoOptionsAction::Consume && menu.page.video,
+        "an older menu still opens Video");
+  rows.push_back(0x0390400E);
+  menu.screen.Build(0x100000, rows);
+  menu.Open();
+  Check(!menu.page.bound, "part of the new row is a damaged menu");
+}
+
 void TestSettleLanguage(const fs::path& profile) {
   const auto record = profile / "resolution.stable";
   const struct {
@@ -2480,6 +2525,7 @@ int main() {
     TestLanguageRow(profile);
     TestVSyncRow(profile);
     TestAnisotropicRow(profile);
+    TestDrawDistanceRow(profile);
     TestApplyFailures(profile);
     TestHeldRows(profile);
     TestSettleLanguage(profile);

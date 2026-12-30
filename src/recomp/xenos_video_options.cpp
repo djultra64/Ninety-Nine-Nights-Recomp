@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
 #include <limits>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace n3::recomp {
@@ -26,21 +28,34 @@ constexpr std::array<Mode, 4> kModes{{{{1280, 720}, 1, "720p"},
                                       {{3840, 2160}, 3, "4K"}}};
 constexpr int kDefaultMode = 1;
 constexpr int kFourKMode = 3;
+
+// What a profile without a record starts with. The screen of a Steam Deck has
+// 1280x800 pixels; both models name themselves to the kernel.
+int FirstMode() {
+#ifdef __linux__
+  std::string product;
+  std::ifstream("/sys/class/dmi/id/product_name") >> product;
+  if (product == "Jupiter" || product == "Galileo") return 0;
+#endif
+  return kDefaultMode;
+}
 // The rows that show a value, in the order of VideoRow.
-constexpr std::array<VideoRow, 6> kRows{VideoRow::Resolution, VideoRow::AntiAliasing,
+constexpr std::array<VideoRow, 7> kRows{VideoRow::Resolution, VideoRow::AntiAliasing,
                                         VideoRow::DisplayMode, VideoRow::Language,
-                                        VideoRow::VSync,       VideoRow::Anisotropic};
+                                        VideoRow::VSync,       VideoRow::Anisotropic,
+                                        VideoRow::DrawDistance};
 // The row's button and the TEXT that shows its value, indexed by VideoRow.
 struct RowControls {
   std::uint32_t button;
   std::uint32_t value;
 };
-constexpr std::array<RowControls, 6> kControls{{{kResolutionButton, 0x03904008},
+constexpr std::array<RowControls, 7> kControls{{{kResolutionButton, 0x03904008},
                                                 {kAntiAliasingButton, 0x03904009},
                                                 {kDisplayModeButton, 0x0390400A},
                                                 {kLanguageButton, 0x0390400B},
                                                 {kVSyncButton, 0x0390400C},
-                                                {kAnisotropicButton, 0x0390400D}}};
+                                                {kAnisotropicButton, 0x0390400D},
+                                                {kDrawDistanceButton, 0x0390400E}}};
 // Indexed by AntiAliasing.
 constexpr std::array<const char*, 3> kAaLabels{"Off", "FXAA", "SSAA"};
 
@@ -73,6 +88,14 @@ struct FilterStep {
 constexpr std::array<FilterStep, 5> kFilters{
     {{"Off", -1}, {"2x", 2}, {"4x", 3}, {"8x", 4}, {"16x", 5}}};
 
+// A step of a row that publishes a factor.
+// The steps of the draw distance row, indexed by DrawDistance.
+struct ScaleStep {
+  const char* label;
+  float scale;
+};
+constexpr std::array<ScaleStep, 3> kDistances{{{"1x", 1.0f}, {"1.5x", 1.5f}, {"2x", 2.0f}}};
+
 // What each `anisotropic_override` value does; the plugin ignores the others.
 const char* OverrideName(int value) {
   constexpr std::array<const char*, 6> kNames{"Off", "1x", "2x", "4x", "8x", "16x"};
@@ -97,6 +120,8 @@ constexpr std::array<std::uint32_t, 15> kVideoPageRows{
     0x03904009, 0x0390500B,          kDisplayModeButton,     0x0390400A,
     0x0390500E, kVSyncButton,        0x0390400C, 0x0390500F, kAnisotropicButton,
     0x0390400D};
+// Older menus have none of the draw distance controls.
+constexpr std::array<std::uint32_t, 3> kDrawDistanceRow{0x03905010, kDrawDistanceButton, 0x0390400E};
 constexpr std::array<std::uint32_t, 12> kFirstPageBands{
     0x03805001, 0x03805002, 0x03804001, 0x03805003, 0x03805004, 0x03804002,
     0x03805005, 0x03805006, 0x03804003, 0x03805009, 0x0380500A, 0x03804005};
@@ -194,8 +219,18 @@ std::optional<PageControls> BindPages(const GuestWordReader& read, std::uint32_t
   if (Field(read, owner, 56) != layer) return std::nullopt;
   const auto bands = Field(read, owner, 52).value_or(0);
   if (Field(read, bands, 8) != kBandsClass) return std::nullopt;
+  std::vector<std::uint32_t> video_rows(kVideoPageRows.begin(), kVideoPageRows.end());
+  bool has_draw_distance = false;
+  ForEachChild(read, layer, [&](std::uint32_t id, std::uint32_t) {
+    has_draw_distance = has_draw_distance ||
+                        std::find(kDrawDistanceRow.begin(), kDrawDistanceRow.end(), id) !=
+                            kDrawDistanceRow.end();
+  });
+  if (has_draw_distance) {
+    video_rows.insert(video_rows.end(), kDrawDistanceRow.begin(), kDrawDistanceRow.end());
+  }
   PageControls controls;
-  if (!BindLayer(read, layer, kFirstPageRows, kVideoPageRows, controls) ||
+  if (!BindLayer(read, layer, kFirstPageRows, video_rows, controls) ||
       !BindLayer(read, bands, kFirstPageBands, kVideoPageBands, controls))
     return std::nullopt;
   return controls;
@@ -277,11 +312,12 @@ int XenosVideoOptions::Load(const std::filesystem::path& profile,
   std::vector<settings::Resolution> outputs;
   for (const auto& mode : kModes) outputs.push_back(mode.output);
   journal_ = std::make_unique<settings::FileRestartJournal>(profile, outputs);
-  saved_ = {kDefaultMode};
+  saved_ = {FirstMode()};
   unread_ = !ReadSaved();
   active_ = saved_;
   forced_ = forced;
   applied_ = ActiveDisplayMode();
+  PublishDrawDistance();
   Open();
   return kModes[active_.mode].scale + (active_.aa == AntiAliasing::Ssaa ? 1 : 0);
 }
@@ -290,10 +326,18 @@ bool XenosVideoOptions::ReadSaved() {
   const auto read = journal_->LoadStable();
   if (read.status == settings::JournalStatus::IoError) return false;
   // An absent or corrupt record holds no choice to keep.
-  if (read.resolution)
+  if (read.resolution) {
     saved_ = {Index(*read.resolution), read.aa,    read.display_mode,
-              read.language,           read.vsync, read.anisotropic};
+              read.language,           read.vsync, read.anisotropic,
+              read.draw_distance};
+    PublishDrawDistance();
+  }
   return true;
+}
+
+void XenosVideoOptions::PublishDrawDistance() const {
+  published_draw_distance.store(kDistances[static_cast<std::size_t>(saved_.distance)].scale,
+                                std::memory_order_relaxed);
 }
 
 settings::Resolution XenosVideoOptions::ActiveOutput() const {
@@ -371,6 +415,8 @@ std::string XenosVideoOptions::Value(VideoRow row) const {
     case VideoRow::Anisotropic:
       return held_anisotropic_ ? OverrideName(*held_anisotropic_)
                                : kFilters[static_cast<std::size_t>(draft_.anisotropic)].label;
+    case VideoRow::DrawDistance:
+      return kDistances[static_cast<std::size_t>(draft_.distance)].label;
   }
   return {};
 }
@@ -397,6 +443,8 @@ std::string XenosVideoOptions::Label(VideoRow row) const {
       return Pending(row) && draft_.vsync == saved_.vsync ? label + " !" : label;
     case VideoRow::Anisotropic:
       return Pending(row) && draft_.anisotropic == saved_.anisotropic ? label + " !" : label;
+    case VideoRow::DrawDistance:
+      break;
   }
   return label;
 }
@@ -456,6 +504,9 @@ XenosVideoOptionsAction XenosVideoOptions::Handle(std::uint32_t control, std::ui
       case VideoRow::Anisotropic:
         draft_.anisotropic = stepped(draft_.anisotropic, settings::Anisotropic::X16);
         break;
+      case VideoRow::DrawDistance:
+        draft_.distance = stepped(draft_.distance, settings::DrawDistance::X2);
+        break;
     }
     return Action::Consume;
   }
@@ -487,9 +538,11 @@ XenosVideoOptionsAction XenosVideoOptions::Handle(std::uint32_t control, std::ui
   }
   const Choice previous = saved_;
   const bool saved = save_(*journal_, kModes[accepted.mode].output, accepted.aa, accepted.display,
-                           accepted.language, accepted.vsync, accepted.anisotropic);
+                           accepted.language, accepted.vsync, accepted.anisotropic,
+                           accepted.distance, settings::MinimapSize::X100);
   if (saved) {
     saved_ = accepted;
+    PublishDrawDistance();
   } else {
     // The atomic rename can succeed before a directory sync fails.
     unread_ = !ReadSaved();

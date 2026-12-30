@@ -87,7 +87,7 @@ int Run(const std::vector<std::string>& args) {
     const auto program = ProgramDirectory();
     const auto data = DataFolder(program);
     if (prepare || !input.empty() || !IsReady(data)) {
-      if (!prepare && input.empty()) {
+      if (!prepare && input.empty() && !CanUpgrade(data)) {
         if (headless) return error(20, "Run Easy Setup or start N3 with --game=PATH.");
         input = ChooseCopy();
       }

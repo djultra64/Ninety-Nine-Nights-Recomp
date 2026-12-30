@@ -707,10 +707,11 @@ class NativeOptionsResourceTests(unittest.TestCase):
                     for name, identifier, text_id, dimensions in declarations(menu)}
         ids = [(0x03905009, 0x03901008, 0x03904008), (0x0390500A, 0x03901009, 0x03904009),
                (0x0390500B, 0x0390100A, 0x0390400A), (0x0390500E, 0x0390100D, 0x0390400C),
-               (0x0390500F, 0x0390100E, 0x0390400D)]
+               (0x0390500F, 0x0390100E, 0x0390400D), (0x03905010, 0x0390100F, 0x0390400E)]
         self.assertEqual(attached_to_options(menu)[27:], [identifier for row in ids for identifier in row])
         sizes = {identifier: control[2] for identifier, control in controls.items()}
-        for row, y, label in zip(ids, (122, 166, 210, 254, 298), (1945, 1947, 1949, 1954, 1956)):
+        for row, y, label in zip(ids, (122, 166, 210, 254, 298, 342),
+                                 (1945, 1947, 1949, 1954, 1956, 1958)):
             background, button, value = row
             value_x = 830 if label == 1949 else 925
             widths = (350, 325) if label == 1949 else (445, 200)
@@ -769,6 +770,8 @@ class NativeOptionsResourceTests(unittest.TestCase):
             "ITA": ("Lingua (riavvio)", "Italiano", "Video", "Attivato", "Filtro anisotropico"),
             "SPA": ("Idioma (reinicio)", "Espa\xf1ol", "V\xeddeo", "Activado", "Filtro anis\xf3tropo"),
         }
+        distance = {"ENG": "Draw distance", "FRA": "Distance d'affichage", "GER": "Sichtweite",
+                    "ITA": "Distanza visiva", "SPA": "Distancia de dibujado"}
         with tempfile.TemporaryDirectory() as tmp:
             root = game_fixture(Path(tmp) / "original")
             staged = Path(tmp) / "staged"
@@ -777,7 +780,8 @@ class NativeOptionsResourceTests(unittest.TestCase):
                 table = Path("data/Text") / lang / f"defaulttexttable0000_{lang.lower()}.txt"
                 actual = (staged / table).read_bytes()
                 expected = (f'1951 "{label}"\r\n1952 "{name}"\r\n1953 "{video}"\r\n1954 "VSync"\r\n'
-                            f'1955 "{on}"\r\n1956 "{filtering}"\r\n1957 "4x"\r\n').encode("cp1252")
+                            f'1955 "{on}"\r\n1956 "{filtering}"\r\n1957 "4x"\r\n'
+                            f'1958 "{distance[lang]}"\r\n1959 "1x"\r\n').encode("cp1252")
                 self.assertTrue(actual.endswith(expected), lang)
 
     def test_video_pages_refuse_conflicting_classes_and_texts_before_creating_the_mount(self):
@@ -810,8 +814,21 @@ class NativeOptionsResourceTests(unittest.TestCase):
                     options.stage_resolution_resources(root, staged)
                 self.assertFalse(staged.exists())
 
+    def test_writes_only_the_replacements_into_a_new_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = game_fixture(Path(tmp) / "original")
+            staged, overlay = Path(tmp) / "staged", Path(tmp) / "overlay"
+            options.stage_resolution_resources(root, staged)
+            options.write_replacements(root, overlay)
+            written = sorted(p.relative_to(overlay) for p in overlay.rglob("*") if p.is_file())
+            self.assertEqual(len(written), 6)
+            for path in written:
+                self.assertEqual((overlay / path).read_bytes(), (staged / path).read_bytes())
+            with self.assertRaises(FileExistsError):
+                options.write_replacements(root, overlay)
+
     def test_used_video_text_ids_in_tables_prevent_staging(self):
-        for identifier in range(1951, 1958):
+        for identifier in range(1951, 1960):
             with self.subTest(identifier), tempfile.TemporaryDirectory() as tmp:
                 root = game_fixture(Path(tmp) / "original")
                 table = root / "data/Text/SPA/defaulttexttable0000_spa.txt"

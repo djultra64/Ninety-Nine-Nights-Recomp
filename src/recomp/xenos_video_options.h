@@ -57,12 +57,16 @@ class XenosVideoOptions {
   // The writer of the accepted choices; tests replace it to report a late failure.
   using Save = std::function<bool(settings::FileRestartJournal&, settings::Resolution,
                                   settings::AntiAliasing, settings::DisplayMode, settings::Language,
-                                  bool, settings::Anisotropic)>;
+                                  bool, settings::Anisotropic, settings::DrawDistance,
+                                  settings::MinimapSize)>;
   explicit XenosVideoOptions(Save save = [](settings::FileRestartJournal& journal,
                                             settings::Resolution output, settings::AntiAliasing aa,
                                             settings::DisplayMode mode, settings::Language language,
-                                            bool vsync, settings::Anisotropic anisotropic) {
-    return journal.SaveStableVideo(output, aa, mode, language, vsync, anisotropic);
+                                            bool vsync, settings::Anisotropic anisotropic,
+                                            settings::DrawDistance distance,
+                                            settings::MinimapSize minimap) {
+    return journal.SaveStableVideo(output, aa, mode, language, vsync, anisotropic, distance,
+                                   minimap);
   }) : save_(std::move(save)) {}
 
   // Returns the integer draw scale, one step higher with SSAA, or zero when the
@@ -118,6 +122,7 @@ class XenosVideoOptions {
     settings::Language language = settings::Language::English;
     bool vsync = true;
     settings::Anisotropic anisotropic = settings::Anisotropic::X4;
+    settings::DrawDistance distance = settings::DrawDistance::X1;
     bool operator==(const Choice&) const = default;
   };
 
@@ -128,6 +133,8 @@ class XenosVideoOptions {
   // The saved display mode, VSync or filter is not in effect: it was refused, or
   // the record could only be read after boot.
   bool Pending(VideoRow row) const;
+  // Publishes the saved draw distance for the renderer.
+  void PublishDrawDistance() const;
   // False when a pending value was asked for and refused.
   bool Apply(VideoRow row);
 
@@ -142,7 +149,7 @@ class XenosVideoOptions {
   std::optional<VideoRow> editing_;
   std::optional<VideoRow> failed_;
   // Per row, the label last written into the open screen's text.
-  std::array<std::optional<std::string>, 6> shown_;
+  std::array<std::optional<std::string>, 7> shown_;
   Save save_;
   std::optional<settings::DisplayMode> forced_;
   std::uint32_t language_ = 1;  // English.
