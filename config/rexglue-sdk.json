@@ -43,7 +43,7 @@
     },
     {
       "path": "patches/rexglue-v0.15.0-n3-mission-vulkan.patch",
-      "sha256": "9a4e8c54dd6e4a54a195bfde31f650678d270f756a78074b1a17bd4b5a59b675"
+      "sha256": "5f742532695f228b621dd6b7e467b7f8c0f8df90d35b4d08e4d160e4a8bb3096"
     }
   ],
   "submodules": {

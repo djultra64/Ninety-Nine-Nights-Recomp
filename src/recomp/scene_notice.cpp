@@ -13,9 +13,9 @@ struct LanguageNotices {
 // Indexed by settings::Language.
 constexpr std::array<LanguageNotices, 5> kNotices{{
     {{{{"Preparing the Vulkan campaign",
-        "This is only needed once. The game opens when it is done."},
+        "The game will start automatically when setup is complete."},
        {"The Vulkan campaign could not be prepared",
-        "Python 3.11 or later is needed on this system. Install it and open the game again."},
+        "Extract the complete game package again. The included preparation tool could not start."},
        {"The Vulkan campaign could not be prepared",
         "3 GB of free space are needed where the game is. Free some and try again."},
        {"The Vulkan campaign could not be prepared",
@@ -37,8 +37,7 @@ constexpr std::array<LanguageNotices, 5> kNotices{{
     {{{{"Die Vulkan-Kampagne wird vorbereitet",
         "Das ist nur einmal nötig. Danach öffnet sich das Spiel."},
        {"Die Vulkan-Kampagne konnte nicht vorbereitet werden",
-        "Auf diesem System wird Python 3.11 oder neuer benötigt. Bitte installieren und das Spiel "
-        "erneut öffnen."},
+        "Entpacke das komplette Paket erneut. Das mitgelieferte Werkzeug konnte nicht starten."},
        {"Die Vulkan-Kampagne konnte nicht vorbereitet werden",
         "Am Ort des Spiels werden 3 GB freier Speicher benötigt. Bitte Platz schaffen und erneut "
         "versuchen."},
@@ -63,8 +62,7 @@ constexpr std::array<LanguageNotices, 5> kNotices{{
     {{{{"Préparation de la campagne Vulkan",
         "Ce n'est nécessaire qu'une fois. Le jeu s'ouvrira ensuite."},
        {"La campagne Vulkan n'a pas pu être préparée",
-        "Python 3.11 ou plus récent est nécessaire sur ce système. Installez-le et rouvrez le "
-        "jeu."},
+        "Extrayez à nouveau le jeu complet. L’outil de préparation intégré ne démarre pas."},
        {"La campagne Vulkan n'a pas pu être préparée",
         "Il faut 3 Go d'espace libre là où se trouve le jeu. Libérez de la place et réessayez."},
        {"La campagne Vulkan n'a pas pu être préparée",
@@ -87,7 +85,7 @@ constexpr std::array<LanguageNotices, 5> kNotices{{
     {{{{"Preparando la campaña Vulkan",
         "Sólo hace falta una vez. El juego se abrirá al terminar."},
        {"No se ha podido preparar la campaña Vulkan",
-        "Hace falta Python 3.11 o posterior en este sistema. Instálalo y vuelve a abrir el juego."},
+        "Vuelve a extraer el paquete completo. No se pudo iniciar la herramienta de preparación."},
        {"No se ha podido preparar la campaña Vulkan",
         "Hacen falta 3 GB libres donde está el juego. Libera espacio y vuelve a intentarlo."},
        {"No se ha podido preparar la campaña Vulkan",
@@ -110,7 +108,7 @@ constexpr std::array<LanguageNotices, 5> kNotices{{
     {{{{"Preparazione della campagna Vulkan",
         "Serve solo una volta. Al termine si aprirà il gioco."},
        {"Impossibile preparare la campagna Vulkan",
-        "Su questo sistema serve Python 3.11 o successivo. Installalo e riapri il gioco."},
+        "Estrai di nuovo il pacchetto completo. Lo strumento di preparazione non si avvia."},
        {"Impossibile preparare la campagna Vulkan",
         "Servono 3 GB liberi dove si trova il gioco. Libera spazio e riprova."},
        {"Impossibile preparare la campagna Vulkan",

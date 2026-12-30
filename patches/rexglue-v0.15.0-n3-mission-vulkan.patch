@@ -555,7 +555,6 @@ index b767602b27d60cdac23bc73d8f96691192954df1..206d344fe4a460908fcf01cfbf01a760
 
      bool nonSeamlessCubeMap = false;
 diff --git a/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp b/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
-index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02ccae67a6f21 100644
 --- a/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
 +++ b/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
 @@ -18,6 +18,7 @@
@@ -942,7 +941,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
    if (observing && acquire_result != VK_SUCCESS) {
      paint_trace_.Fault(6, static_cast<u32>(acquire_result));
      if (acquire_result == VK_ERROR_DEVICE_LOST) paint_trace_.Lost(static_cast<u32>(acquire_result));
-@@ -1426,18 +1692,47 @@
+@@ -1426,18 +1692,50 @@
    GuestOutputProperties guest_output_properties;
    GuestOutputPaintConfig guest_output_paint_config;
    std::shared_ptr<GuestOutputImage> guest_output_image;
@@ -952,6 +951,9 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
      std::unique_lock<std::mutex> guest_output_consumer_lock(ConsumeGuestOutput(
          guest_output_mailbox_index, &guest_output_properties, &guest_output_paint_config));
 -    if (guest_output_mailbox_index != UINT32_MAX) {
++    // A complete image already queued before the first mission swap may still be
++    // in the mailbox. Treat it exactly like a scene-only swap on a failed paint.
++    if (scene_epoch && !(scene_epoch & (u64{1} << 63))) guest_output_properties.partial = true;
 +    if (guest_output_mailbox_index != UINT32_MAX && !guest_output_properties.partial) {
        REX_ASSERT(guest_output_images_[guest_output_mailbox_index].ever_successfully_refreshed);
        guest_output_image = guest_output_images_[guest_output_mailbox_index].image;
@@ -993,7 +995,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
      VkExtent2D max_framebuffer_extent =
          objects::GetMax2DFramebufferExtent(vulkan_device_->GetProperties());
      GuestOutputPaintFlow guest_output_flow = GetGuestOutputPaintFlow(
-@@ -1446,89 +1741,93 @@
+@@ -1446,89 +1744,93 @@
          max_framebuffer_extent.height, guest_output_paint_config);
      if (guest_output_flow.has_effect) {
        size_t guest_output_image_paint_ref_index = SIZE_MAX;
@@ -1159,7 +1161,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
          VkViewport guest_output_viewport;
          guest_output_viewport.x = 0.0f;
          guest_output_viewport.y = 0.0f;
-@@ -1560,6 +1859,21 @@
+@@ -1560,6 +1862,21 @@
          }
          i32 effect_rect_x = guest_output_flow.output_x;
          i32 effect_rect_y = guest_output_flow.output_y;
@@ -1181,7 +1183,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
          dfn.vkCmdBeginRenderPass(draw_command_buffer, &swapchain_render_pass_begin_info,
                                   VK_SUBPASS_CONTENTS_INLINE);
          swapchain_image_pass_begun = true;
-@@ -1570,60 +1884,83 @@
+@@ -1570,60 +1887,83 @@
          dfn.vkCmdSetViewport(draw_command_buffer, 0, 1, &guest_output_viewport);
          dfn.vkCmdSetScissor(draw_command_buffer, 0, 1, &guest_output_scissor);
 
@@ -1315,7 +1317,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
            VkClearRect letterbox_clear_vulkan_rectangles[GuestOutputPaintFlow::kMaxClearRectangles];
            for (size_t i = 0; i < guest_output_flow.letterbox_clear_rectangle_count; ++i) {
              VkClearRect& letterbox_clear_vulkan_rectangle = letterbox_clear_vulkan_rectangles[i];
-@@ -1643,7 +1980,7 @@
+@@ -1643,7 +1983,7 @@
                static_cast<u32>(guest_output_flow.letterbox_clear_rectangle_count),
                letterbox_clear_vulkan_rectangles);
          }
@@ -1324,7 +1326,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
        }
      }
    }
-@@ -1727,9 +2064,10 @@
+@@ -1727,9 +2067,10 @@
      if (execute_ui_drawers) {
        ui_fence_acquisition = ui_submission_tracker_.AcquireFenceToAdvanceSubmission();
      }
@@ -1337,7 +1339,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
        const VulkanDevice::Queue::Acquisition queue_acquisition =
            vulkan_device_->AcquireQueue(vulkan_device_->GetQueueFamilyGraphicsCompute(), 0);
        submit_result = dfn.vkQueueSubmit(queue_acquisition.GetQueue(), 1, &submit_info,
-@@ -1742,6 +2080,9 @@
+@@ -1742,6 +2083,9 @@
          }
        }
      }
@@ -1347,7 +1349,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
      if (observing) {
        const auto status = [](VkResult result) -> u32 {
          return result == VK_SUCCESS ? 1 : (result == VK_ERROR_DEVICE_LOST ? 6 : 2);
-@@ -1758,6 +2099,7 @@
+@@ -1758,6 +2102,7 @@
        if (ui_signal != VK_SUCCESS) paint_trace_.Fault(8, static_cast<u32>(ui_signal));
      }
      if (submit_result != VK_SUCCESS) {
@@ -1355,7 +1357,7 @@ index 0e3aa532fe22ce37dfbb92c42c26bf86bc49c7bd..b46d7aa7361504c5501e16e035a02cca
        REXUI_ERROR("VulkanPresenter: Failed to submit command buffers");
        fence_acquisition.SubmissionFailedOrDiscarded();
        ui_fence_acquisition.SubmissionFailedOrDiscarded();
-@@ -1796,10 +2138,26 @@
+@@ -1796,10 +2141,26 @@
    if (observing && present_result == VK_ERROR_DEVICE_LOST) {
      paint_trace_.Lost(static_cast<u32>(present_result));
    }
@@ -1533,7 +1535,6 @@ index dd153091c675d293966175e40ffde7b10420a0ee..b56e0c1b0bfd65974d84497c7ee07a6f
    SharedMemory(IPhysicalMemory& memory, IPhysicalWriteWatch& watch);
    /** Implementations call it from their initialization. */
 diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
-index c208e756b76909fab9b1335c5d0485ec4b8c3d45..406636933a9ea48f4086d074aed6c20ea57b3948 100644
 --- a/src/gpu/xenos/vulkan/command_processor.cpp
 +++ b/src/gpu/xenos/vulkan/command_processor.cpp
 @@ -40,6 +40,8 @@
@@ -1662,7 +1663,7 @@ index c208e756b76909fab9b1335c5d0485ec4b8c3d45..406636933a9ea48f4086d074aed6c20e
 -  if (swap_texture_view == VK_NULL_HANDLE) {
 +  const bool menu_fxaa = swap_post_effect == SwapPostEffect::kFXAA ||
 +                         swap_post_effect == SwapPostEffect::kFXAAExtreme;
-+  const bool scene_only = hud_ && hud_->IsPartial() && !replay_;
++  const bool scene_only = hud_ && hud_->IsPartial();
 +  const auto menu_output = render_target_cache_->TakeMenuOutput(
 +      *shared_memory_, frontbuffer_ptr, frontbuffer_width, frontbuffer_height,
 +      !scene_only && hud_ && !replay_ && !scene::Epoch() &&
@@ -2084,10 +2085,9 @@ index e25a044cbbc3c9efa627fa7e568887d4ade0364c..0d5f6ef35f54aa5578a15c921fde1ea9
                             std::max(1u, r.shape.depth >> mip)};
 diff --git a/src/gpu/xenos/vulkan/guest_omission.h b/src/gpu/xenos/vulkan/guest_omission.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a6b85118b2860faee644fec1b4ed8f4ad18fdbe2
 --- /dev/null
 +++ b/src/gpu/xenos/vulkan/guest_omission.h
-@@ -0,0 +1,653 @@
+@@ -0,0 +1,665 @@
 +/**
 + * @file        gpu/xenos/vulkan/guest_omission.h
 + * @brief       When the guest may leave out its world draws, and which images that makes incomplete
@@ -2150,6 +2150,11 @@ index 0000000000000000000000000000000000000000..a6b85118b2860faee644fec1b4ed8f4a
 +  }
 +
 +  /** The same as Covers, but when it is true the guard is up. */
++  void GuardCampaign() {
++    std::lock_guard<std::mutex> lock(mutex_);
++    guarded_ = true;
++  }
++
 +  bool Grant(u64 epoch, Clock::time_point now) {
 +    std::lock_guard<std::mutex> lock(mutex_);
 +    const bool covers = CoversLocked(epoch, now);
@@ -2377,6 +2382,13 @@ index 0000000000000000000000000000000000000000..a6b85118b2860faee644fec1b4ed8f4a
 +   */
 +  void Confirm(const Coverage& coverage, Clock::time_point now) {
 +    if (active_ && !frame_.omitted) active_ = coverage.Covers(epoch_, now);
++  }
++
++  // Mission ownership starts at loading. A missing presentation, HUD dependency or
++  // stale coverage must never switch the world renderer back on.
++  void CampaignDraw(Coverage& coverage) {
++    if (!active_) coverage.GuardCampaign();
++    active_ = true;
 +  }
 +
 +  /** @return True to leave the draw out. Mark its targets then. */
@@ -2743,10 +2755,9 @@ index 0000000000000000000000000000000000000000..a6b85118b2860faee644fec1b4ed8f4a
 +}  // namespace rex::gpu::vulkan::hud
 diff --git a/src/gpu/xenos/vulkan/hud_capture.h b/src/gpu/xenos/vulkan/hud_capture.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d870c23ec04
 --- /dev/null
 +++ b/src/gpu/xenos/vulkan/hud_capture.h
-@@ -0,0 +1,898 @@
+@@ -0,0 +1,911 @@
 +/**
 + * @file        gpu/xenos/vulkan/hud_capture.h
 + * @brief       Records the N3 HUD in a separate image with the original draw bindings
@@ -2870,8 +2881,16 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +  bool given_up = false;
 +  /** The pixel shader and the texture of each doubt in the log. */
 +  std::vector<std::pair<u64, u32>> reported;
-+  /** Set by the environment, for a diagnosis. The marks go on as usual, but change nothing. */
-+  bool keep_draws = false;
++  void SelectWorldPolicy() {
++#if REX_N3_HUD_SCENE
++    if (cp.title_info_.title_id == hud::kTitleId && SceneWantsUi() &&
++        !(scene::Epoch() & (u64{1} << 63))) {
++      omission.CampaignDraw(hud::GetCoverage());
++      return;
++    }
++#endif
++    omission.Confirm(hud::GetCoverage(), hud::Coverage::Clock::now());
++  }
 +  /** A visit without its summary in the log. */
 +  bool summary_due = false;
 +
@@ -2919,8 +2938,6 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +    const bool traced = path && !path->empty();
 +    if (!traced && !SceneAvailable()) return nullptr;
 +    auto hud = std::make_unique<HudCapture>(owner);
-+    hud->keep_draws = rex::platform::GetEnvironmentValue("REX_N3_KEEP_GUEST_DRAWS") == "1";
-+    if (hud->keep_draws) REXGPU_WARN("N3 keeps every guest draw, for a diagnosis");
 +    if (traced) {
 +      hud->trace.open(*path, std::ios::trunc);
 +      if (hud->trace) {
@@ -2943,7 +2960,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +
 +  // A skipped pipeline cannot repair the copies of the world as the mission ends.
 +  void PendingDraw(xenos::reg::RB_DEPTHCONTROL depth, u32 color_mask) {
-+    if (keep_draws || (!omission.IsFollowing() && !omission.IsSettling())) return;
++    if (!omission.IsFollowing() && !omission.IsSettling()) return;
 +    const hud::Area area = GuestScissor();
 +    ForTargets(depth, color_mask, [&](u32 surface) { omission.PendingDraw(surface, area); });
 +  }
@@ -2954,10 +2971,16 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +   * @return True when all of it is left out. Then neither Omit nor Draw may be called for it.
 +   */
 +  bool OmitWhole(const VulkanShader& vertex, const VulkanShader* pixel,
-+                 xenos::reg::RB_DEPTHCONTROL depth, u32 color_mask, bool memexport) {
-+    if (keep_draws) return false;
-+    omission.Confirm(hud::GetCoverage(), hud::Coverage::Clock::now());
-+    if (!omission.IsActive() || !omission.Omit(Describe(vertex, pixel, depth, memexport))) {
++                 xenos::reg::RB_DEPTHCONTROL depth, u32& color_mask, bool memexport) {
++    SelectWorldPolicy();
++    if (!omission.IsActive()) return false;
++    const auto draw = Describe(vertex, pixel, depth, memexport);
++    if (draw.world && !draw.clear && (draw.memexport || draw.query)) {
++      // Keep memory writes and query results, but no world colour attachments.
++      color_mask = 0;
++      return false;
++    }
++    if (!omission.Omit(draw)) {
 +      return false;
 +    }
 +    const hud::Area area = GuestScissor();
@@ -2972,7 +2995,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +  /** @return True when a copy of the incomplete guest image can leave out its pixels. */
 +  bool OmitCopy(const draw_state::ResolveRequest& request) {
 +    if (ObserveDirectCopy(request)) return false;
-+    if (keep_draws || !omission.IsActive()) return false;
++    if (!omission.IsActive()) return false;
 +    const auto [key, area] = GetSource(request);
 +    return omission.IsMarked(key, area);
 +  }
@@ -2988,7 +3011,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +            u32 color_mask, bool memexport) {
 +    doubt = {};
 +    given_up = false;
-+    omission.Confirm(hud::GetCoverage(), hud::Coverage::Clock::now());
++    SelectWorldPolicy();
 +    if (!omission.IsFollowing()) return false;
 +    const auto& vertex = static_cast<const VulkanShader&>(vertex_shader->GetShader());
 +    const auto* pixel =
@@ -2997,7 +3020,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +    const hud::Area area = GuestScissor();
 +    if (omission.Omit(draw)) {
 +      ForTargets(depth, color_mask, [&](u32 surface) { omission.Mark(surface, area); });
-+      return !keep_draws;
++      return true;
 +    }
 +    if (draw.clear) {
 +      ForTargets(depth, color_mask, [&](u32 surface) { omission.Clear(surface, area); });
@@ -3009,7 +3032,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +                         (pixel ? pixel->GetUsedTextureMaskAfterTranslation() : 0),
 +                     watch_ui_read);
 +    if (!doubt) return false;
-+    if (!keep_draws && !memexport && !draw.query && omission.GiveUp(doubt, !draw.world)) {
++    if (!memexport && !draw.query && omission.GiveUp(doubt, !draw.world)) {
 +      given_up = true;
 +      Report(vertex.GetUcodeDataHash(), pixel ? pixel->GetUcodeDataHash() : 0);
 +      return true;
@@ -3065,7 +3088,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +                                       u64{extent.width} * extent.height;
 +    const u32 surface_key = hud::GetSurface(color, surface);
 +    const bool direct_active =
-+        direct.Active(true) && capture && !keep_draws && omission.IsActive() &&
++        direct.Active(true) && capture && omission.IsActive() &&
 +        (kind == hud::Kind::kUi || kind == hud::Kind::kUnknown) &&
 +#if REX_N3_HUD_SCENE
 +        scene::Epoch() == capture_epoch &&
@@ -3078,10 +3101,8 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +                                     : tracker.Draw(kind, surface_key, vetoes, minor);
 +    if (doubt && (kind == hud::Kind::kUi || action != hud::Tracker::Action::kSkip)) {
 +      Report(vertex_shader->GetShader().GetUcodeDataHash(), pixel_hash);
-+      if (!keep_draws) {
-+        direct.Revoke();
-+        omission.SampledByUi(given_up, doubt);
-+      }
++      direct.Revoke();
++      omission.SampledByUi(given_up, doubt);
 +    }
 +    const auto path = direct.Select(action, kind, surface_key, direct_active, !omit && !doubt,
 +                                    depth);
@@ -3207,6 +3228,9 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +        hud::MakeRange(front_buffer, std::max(width * height * u32{sizeof(u32)}, u32{1})),
 +        capture_epoch, allowed, hud::GetCoverage(), hud::Coverage::Clock::now());
 +    ended = end.frame;
++    // Never submit a complete guest background from an active mission, even if
++    // this frame contained only UI. Loading screens and movies have their own paths.
++    if (capture_epoch && !(capture_epoch & (u64{1} << 63))) ended.partial = true;
 +    if (end.resumed_ui) REXGPU_INFO("N3 retried guest omission after a clean HUD in visit {}",
 +                                   capture_epoch);
 +    if (summary_due && end.visit.epoch) Summarize(end.visit);
@@ -3218,7 +3242,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +  }
 +
 +  /** True when the image of the ended frame lacks draws, so that it must not be shown. */
-+  bool IsPartial() const { return ended.partial && !keep_draws; }
++  bool IsPartial() const { return ended.partial; }
 +
 +  /** Call after the image of the ended frame was handed to the presenter, or not. */
 +  void Finish(bool refreshed) {
@@ -3310,8 +3334,10 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +    const u64 vertex_hash = vertex.GetUcodeDataHash();
 +    const u64 pixel_hash = pixel ? pixel->GetUcodeDataHash() : 0;
 +    hud::Omission::Draw draw;
-+    draw.world = hud::Identify(pixel_hash, vertex.GetUcodeData(), hud::CanReject(depth),
-+                               vertex_hash) == hud::Kind::kOther;
++    const auto kind = hud::Identify(pixel_hash, vertex.GetUcodeData(), hud::CanReject(depth),
++                                    vertex_hash);
++    draw.world = kind == hud::Kind::kOther || kind == hud::Kind::kWave ||
++                 (kind == hud::Kind::kUnknown && !tracker.InUiRun(ColorKey(0)));
 +    draw.clear = hud::IsClear(vertex_hash, pixel_hash);
 +    draw.memexport = memexport;
 +    draw.query = cp.active_occlusion_query_.valid;
@@ -3375,9 +3401,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +    REXGPU_WARN("N3 guest draw vs={:016X} ps={:016X} samples the world at {:08X}, left out {} "
 +                "frames ago, in visit {}. {}",
 +                vertex_hash, pixel_hash, doubt_address, doubt.age, capture_epoch,
-+                keep_draws ? "Kept, for a diagnosis"
-+                : given_up ? "The image goes on without it"
-+                           : "The HUD waits while the guest draws complete frames");
++                given_up ? "The image goes on without it" : "The HUD waits for a clean layer");
 +  }
 +
 +  /** Compares all the memory of the textures, as another base may lie in the same copy. */
@@ -3413,7 +3437,7 @@ index 0000000000000000000000000000000000000000..de5d88f791ffa699e2354fb701852d87
 +    summary_due = false;
 +    REXGPU_INFO("N3 visit {} {} {} guest draws in {} frames. Stopped by: {}. Incomplete guest "
 +                "images not shown: {}",
-+                visit.epoch, keep_draws ? "would leave out" : "left out", visit.draws,
++                visit.epoch, "left out", visit.draws,
 +                visit.frames, hud::GetName(visit.stop),
 +                hud::GetCoverage().TakeWithheld());
 +  }
@@ -3819,10 +3843,9 @@ index 0000000000000000000000000000000000000000..d090508a842445103862644a1d20b413
 +}  // namespace rex::gpu::vulkan::hud
 diff --git a/src/gpu/xenos/vulkan/hud_rules.h b/src/gpu/xenos/vulkan/hud_rules.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b599ef77e147e89244084cc718eb3881485344d
 --- /dev/null
 +++ b/src/gpu/xenos/vulkan/hud_rules.h
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,481 @@
 +/**
 + * @file        gpu/xenos/vulkan/hud_rules.h
 + * @brief       Which guest draws are the N3 HUD, and when a separate image of them is usable
@@ -4079,6 +4102,8 @@ index 0000000000000000000000000000000000000000..3b599ef77e147e89244084cc718eb388
 +   * @param minor True when the draw cannot cover most of the output. The layer goes on without it.
 +   *              A large one may be a fade or a mask, which must not be lost.
 +   */
++  bool InUiRun(u32 surface) const { return Holds(surface) && !run_.resolved; }
++
 +  Action Draw(Kind kind, u32 surface, u32 vetoes, bool minor = false) {
 +    if (kind == Kind::kWave) {
 +      omitted_ |= kVetoWave;
@@ -4088,7 +4113,7 @@ index 0000000000000000000000000000000000000000..3b599ef77e147e89244084cc718eb388
 +    if (kind == Kind::kUnknown) {
 +      omitted_ |= kVetoShader;
 +      // The engine draws its UI after the world, so only a draw inside a run can be part of it.
-+      kind = Holds(surface) && !run_.resolved ? Kind::kUi : Kind::kOther;
++      kind = InUiRun(surface) ? Kind::kUi : Kind::kOther;
 +      minor_ = true;
 +    }
 +    if (kind == Kind::kOther) {

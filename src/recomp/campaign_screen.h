@@ -36,7 +36,7 @@ struct CampaignPicture {
 // the pixels itself: the SDK builds SDL without its renderers.
 class CampaignPainter {
  public:
-  CampaignPainter();
+  explicit CampaignPainter(const std::filesystem::path& data = {});
   ~CampaignPainter();
   CampaignPainter(const CampaignPainter&) = delete;
   CampaignPainter& operator=(const CampaignPainter&) = delete;
@@ -46,6 +46,7 @@ class CampaignPainter {
  private:
   void* context_;
   void* previous_;
+  SDL_Surface* panorama_ = nullptr;
 };
 
 }  // namespace n3::recomp

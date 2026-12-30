@@ -120,7 +120,7 @@ The release uses appimagetool build 370 (`11d54c9`) and runtime `fedfad5`. Recom
 
 ### RecompLauncher packaging
 
-`tools/package_release.py` uses the CMake project version for download names. Package 0.2.1 uses the native binaries from 0.2.0. Windows packaging checks the embedded Python distribution against the pinned file hashes and places Visual C++ DLLs next to both executables.
+`tools/package_release.py` uses the CMake project version for download names. Windows packaging checks the embedded Python distribution against the pinned file hashes and places Visual C++ DLLs next to both executables.
 
 The ZIP, tarball and AppDir all take `recomplauncher.json` from the repository root. Keep it next to `N3.exe` or `N3` and at `/recomplauncher.json` inside the AppImage. RecompLauncher resolves the versioned AppImage name to its unpacked `AppRun`. Both launch settings pass command-line flags only when selected.
 
@@ -128,7 +128,7 @@ With `RECOMPLAUNCHER=1`, N3 runs without a file picker. It uses `RECOMPLAUNCHER_
 
 ## 4. Source and library replacement
 
-The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.1/Ninety-Nine-Nights-Recomp-v0.2.1-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
+The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.2/Ninety-Nine-Nights-Recomp-v0.2.2-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
 
 To rebuild a modified library without the original game, follow step 1, then make changes in `local/sdk-src/thirdparty/FFmpeg` or `local/sdk-src/thirdparty/libmspack`. The corresponding subdirectories of `runtime-source/sdk/thirdparty/` supply the sources. Use the SDK configure and build commands for your OS above. Build and install the SDK only. A modified SDK is expected to differ from the official receipt.
 

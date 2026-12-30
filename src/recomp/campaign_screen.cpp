@@ -12,6 +12,11 @@
 #include <SDL3/SDL_video.h>
 
 #include <imgui.h>
+#include <zlib.h>
+#include "../render/vulkan_scene/scene.h"
+
+#include <fstream>
+#include <cstring>
 
 #include <algorithm>
 #include <atomic>
@@ -125,6 +130,7 @@ struct Window {
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
     window = SDL_CreateWindow("Ninety-Nine Nights", 1280, 720, flags);
+    if (window) SDL_SetWindowMinimumSize(window, 640, 360);
   }
   ~Window() {
     for (auto* pad : open) SDL_CloseGamepad(pad);
@@ -178,17 +184,91 @@ Press Read(const SDL_Event& event, std::vector<SDL_Gamepad*>& pads) {
 
 }  // namespace
 
-CampaignPainter::CampaignPainter() : previous_(ImGui::GetCurrentContext()) {
+// The disc's panorama is optional. Never delay setup or fail an import over decoration.
+static SDL_Surface* ReadPanorama(const std::filesystem::path& data) {
+  if (data.empty()) return nullptr;
+  try {
+    std::ifstream input(data / "interface/Artwork/lib_art (12).36t", std::ios::binary);
+    constexpr size_t header = 4096, bytes = 1024 * 512 / 2;
+    std::vector<std::uint8_t> raw(header + bytes);
+    if (!input.read(reinterpret_cast<char*>(raw.data()), header)) return nullptr;
+    const auto word = [&](size_t at) {
+      return (std::uint32_t(raw[at]) << 24) | (raw[at + 1] << 16) |
+             (raw[at + 2] << 8) | raw[at + 3];
+    };
+    const auto packed = word(4);
+    if (word(0) != bytes || !packed || packed > bytes || word(32) != 4187135) return nullptr;
+    std::vector<std::uint8_t> compressed(packed);
+    if (!input.read(reinterpret_cast<char*>(compressed.data()), packed)) return nullptr;
+    uLongf count = bytes;
+    if (uncompress(raw.data() + header, &count, compressed.data(), packed) != Z_OK ||
+        count != bytes) return nullptr;
+    auto image = vk_scene::decode_texture(raw);
+    if (image.width != 1024 || image.height != 512 || image.rgba.size() != 1024 * 512 * 4)
+      return nullptr;
+    auto* surface = SDL_CreateSurface(1024, 512, SDL_PIXELFORMAT_RGBA32);
+    if (!surface) return nullptr;
+    for (int row = 0; row < 512; ++row)
+      std::memcpy(static_cast<std::uint8_t*>(surface->pixels) + row * surface->pitch,
+                  image.rgba.data() + row * 4096, 4096);
+    SDL_SetSurfaceBlendMode(surface, SDL_BLENDMODE_NONE);
+    return surface;
+  } catch (const std::exception&) {
+    return nullptr;
+  }
+}
+
+static void Backdrop(SDL_Surface& target, SDL_Surface* art, bool dialog) {
+  SDL_FillSurfaceRect(&target, nullptr, SDL_MapSurfaceRGB(&target, 55, 39, 28));
+  if (art) {
+    const float scale = std::max(float(target.w) / art->w, float(target.h) / art->h);
+    const int w = std::max(1, int(std::round(target.w / scale)));
+    const int h = std::max(1, int(std::round(target.h / scale)));
+    const SDL_Rect crop{(art->w - w) / 2, (art->h - h) / 2, w, h};
+    SDL_BlitSurfaceScaled(art, &crop, &target, nullptr, SDL_SCALEMODE_LINEAR);
+  }
+  for (int y = 0; y < target.h; ++y) {
+    const float t = std::clamp((float(y) / target.h - 0.38f) / 0.45f, 0.0f, 1.0f);
+    const int light = int((dialog ? 45 : 250) * (1.0f - 0.96f * t * t * (3 - 2 * t)));
+    auto* pixel = static_cast<std::uint8_t*>(target.pixels) + y * target.pitch;
+    for (int x = 0; x < target.w; ++x, pixel += 4) {
+      for (int c = 0; c < 3; ++c)
+        pixel[c] = static_cast<std::uint8_t>((pixel[c] * light + (256 - light) * (12 - c * 2)) >> 8);
+    }
+  }
+}
+
+CampaignPainter::CampaignPainter(const std::filesystem::path& data)
+    : previous_(ImGui::GetCurrentContext()), panorama_(ReadPanorama(data)) {
   auto* context = ImGui::CreateContext();
   context_ = context;
   ImGui::SetCurrentContext(context);
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
   io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+  // Use an installed book face where available, without shipping a system font.
+  std::error_code ec;
+#ifdef _WIN32
+  const char* windows = SDL_getenv("SystemRoot");
+  const auto fonts = std::filesystem::path(windows ? windows : "C:/Windows") / "Fonts";
+  const std::filesystem::path faces[] = {fonts / "georgia.ttf", fonts / "times.ttf"};
+#else
+  const std::filesystem::path faces[] = {
+      "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
+      "/usr/share/fonts/liberation-serif/LiberationSerif-Regular.ttf",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+      "/usr/share/fonts/dejavu-serif-fonts/DejaVuSerif.ttf",
+      "/usr/share/fonts/TTF/DejaVuSerif.ttf"};
+#endif
+  for (const auto& path : faces) {
+    if (std::filesystem::is_regular_file(path, ec) &&
+        io.Fonts->AddFontFromFileTTF(path.string().c_str(), 26.f)) return;
+  }
   io.Fonts->AddFontDefault();
 }
 
 CampaignPainter::~CampaignPainter() {
+  SDL_DestroySurface(panorama_);
   ImGui::SetCurrentContext(static_cast<ImGuiContext*>(context_));
   for (ImTextureData* texture : ImGui::GetPlatformIO().Textures) {
     texture->SetTexID(ImTextureID_Invalid);
@@ -205,53 +285,58 @@ void CampaignPainter::Paint(SDL_Surface& target, const CampaignPicture& picture,
   ImGui::GetIO().DisplaySize = {wide, high};
   ImGui::NewFrame();
 
-  // For a sofa as much as for a desk. The font is made of squares 1/13 high, and
-  // is sharp only when each takes whole pixels.
-  constexpr float kSquares = 13.0f;
-  const float square = std::max(1.0f, std::round(std::min(high / 26.0f, wide / 42.0f) / kSquares));
-  const float letter = square * kSquares;
-  const float width = std::min(wide * 0.8f, letter * 34.0f);
-  const float left = std::round((wide - width) / 2);
-  float y = high * 0.24f;
-  auto* const draw = ImGui::GetBackgroundDrawList();
-  auto* const font = ImGui::GetFont();
-  const auto write = [&](const char* text, float size, ImU32 color, bool centered = false) {
-    const ImVec2 area = font->CalcTextSizeA(size, width, width, text);
-    y = std::round(y);
-    draw->AddText(font, size, {centered ? std::round(left + (width - area.x) / 2) : left, y}, color, text,
-                  nullptr, width);
-    y += area.y;
-  };
-  constexpr ImU32 kText = IM_COL32(235, 235, 235, 255), kDim = IM_COL32(170, 170, 170, 255);
-  constexpr ImU32 kBar = IM_COL32(196, 160, 88, 255), kGroove = IM_COL32(60, 60, 60, 255);
+  const float unit = std::min(high / 720.f, wide / 1120.f);
+  const float letter = std::max(12.f, std::round(27.f * unit));
+  const float title = std::max(16.f, std::round(46.f * unit));
+  const float left = std::round(wide * 0.075f);
+  const float width = wide - 2 * left;
+  auto* draw = ImGui::GetBackgroundDrawList();
+  auto* font = ImGui::GetFont();
+  constexpr ImU32 ivory = IM_COL32(255, 245, 214, 255), gold = IM_COL32(245, 199, 110, 255);
+  constexpr ImU32 dim = IM_COL32(220, 207, 187, 255);
   const auto failed = NoticeOf(picture.fault);
   const auto words = SceneNoticeWords(failed.value_or(SceneNotice::Preparing), language);
-  write(words.title, letter + 2 * kSquares * std::ceil(square / 4), kText);
-  y += letter;
-  write(words.body, letter, kText);
-  y += letter * 1.5f;
   auto hint = picture.asked_to_leave ? SceneNoticeHint::LeaveAgain : SceneNoticeHint::Leave;
+  const auto label = [&](const char* text, float size, float x, float y, ImU32 color) {
+    const ImVec2 pos{std::round(x), std::round(y)};
+    draw->AddText(font, size, {pos.x + 1, pos.y + 2}, IM_COL32(0, 0, 0, 210), text, nullptr, width);
+    draw->AddText(font, size, pos, color, text, nullptr, width);
+  };
+  const float y = failed ? high * .28f : high * .62f;
+  const float heading = std::min(title, title * (width - 1) /
+      std::max(1.f, font->CalcTextSizeA(title, FLT_MAX, 0, words.title).x));
+  label(words.title, heading, left, y, ivory);
+  label(words.body, letter, left, y + heading + 8 * unit, dim);
   if (!failed) {
-    const float full = static_cast<float>(picture.done) / kCampaignMaps;
-    draw->AddRectFilled({left, y}, {left + width, y + letter}, kGroove);
-    draw->AddRectFilled({left, y}, {left + width * full, y + letter}, kBar);
-    y += letter * 1.5f;
-    write(CampaignProgressText(picture.done, language).c_str(), letter, kText, true);
+    const float top = std::round(high * .835f);
+    const float fill = width * std::clamp(picture.done, 0, kCampaignMaps) / kCampaignMaps;
+    const float line = std::max(1.f, std::round(unit));
+    const float bottom = top + 7 * line;
+    draw->AddRectFilled({left - line, top - line}, {left + width + line, bottom + line},
+                        IM_COL32(149, 111, 59, 255));
+    draw->AddRectFilled({left, top}, {left + width, bottom}, IM_COL32(38, 26, 19, 255));
+    draw->AddRectFilled({left, top}, {left + fill, bottom}, IM_COL32(199, 131, 49, 255));
+    draw->AddRectFilled({left, top}, {left + fill, top + 3 * line}, gold);
+    for (int i = 1; i < kCampaignMaps; ++i) {
+      const float mark = std::round(left + width * i / kCampaignMaps);
+      draw->AddRectFilled({mark, top}, {mark + line, bottom}, IM_COL32(43, 25, 10, 190));
+    }
+    const auto count = CampaignProgressText(picture.done, language);
+    const float right = left + width - font->CalcTextSizeA(letter, width, 0, count.c_str()).x;
+    label(count.c_str(), letter, right, high * .88f, gold);
   } else {
-    hint = failed == SceneNotice::NotStarted ? SceneNoticeHint::Close
-                                             : SceneNoticeHint::RetryOrLeave;
+    hint = failed == SceneNotice::NotStarted ? SceneNoticeHint::Close : SceneNoticeHint::RetryOrLeave;
   }
-  y = std::max(y + letter, high * 0.82f);
-  write(SceneNoticeHintText(hint, language), letter, picture.asked_to_leave ? kText : kDim, true);
-
+  label(SceneNoticeHintText(hint, language), letter, left, high * .88f,
+        picture.asked_to_leave ? gold : dim);
   ImGui::Render();
-  SDL_FillSurfaceRect(&target, nullptr, SDL_MapSurfaceRGB(&target, 12, 12, 14));
+  Backdrop(target, panorama_, failed.has_value());
   Fill(target, *ImGui::GetDrawData());
 }
 
 CampaignScreenEnd ShowCampaignScreen(const CampaignSetup& setup, const CampaignScreen& screen) {
   Window window(screen.fullscreen);
-  CampaignPainter painter;
+  CampaignPainter painter(setup.data);
   CampaignPicture shown;
   if (!window.Show(painter, shown, screen.language)) {
     screen.log(std::string("N3 campaign preparation has no window: ") + SDL_GetError());

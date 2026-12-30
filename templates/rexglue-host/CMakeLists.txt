@@ -158,6 +158,7 @@ if(N3_VULKAN_MISSION_LIVE)
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
       INSTALL_RPATH "$ORIGIN" BUILD_WITH_INSTALL_RPATH ON)
   endif()
+  target_link_libraries(n3_recomp_common PRIVATE n3_scene_core)
   target_link_libraries(n3_recomp PRIVATE n3_mission_vulkan)
   get_target_property(n3_spirv n3_scene_shaders N3_SPIRV_FILES)
   add_custom_target(n3_mission_shaders

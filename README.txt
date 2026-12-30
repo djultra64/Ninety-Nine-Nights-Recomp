@@ -1,5 +1,5 @@
 NINETY-NINE NIGHTS RECOMP
-Package 0.2.1  |  Windows and Linux x86-64  |  djultra64
+Package 0.2.2  |  Windows and Linux x86-64  |  djultra64
 
 This is an experimental, unofficial PC port. Bring your own unmodified Xbox 360
 disc image (.iso) or a complete extracted folder. The original game files and

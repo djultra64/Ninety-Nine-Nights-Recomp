@@ -1,5 +1,11 @@
 # Release history
 
+## [0.2.2](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.2)
+
+The new renderer takes ownership of the battlefield as the mission loads. A pause, a late frame or a HUD texture request no longer gives the original renderer permission to redraw that world. The interface and minimap still use the game's UI commands. GPU queries and memory writes can still run with world color output disabled.
+
+**An illustrated loading screen.** The campaign setup screen now shows a panorama from your copy of the game. It follows your language setting, with a gold progress bar for the 36 maps. Windows and Linux include the preparation tools. Windows also includes the Visual C++ runtime.
+
 ## [0.2.1](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.1)
 
 The Windows and Linux packages include a private Python runtime for campaign preparation. Windows also includes the Visual C++ runtime. No separate installation or PATH changes are required. Keep your existing game data and saves.

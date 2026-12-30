@@ -184,6 +184,21 @@ void TestCoverage() {
   CHECK(coverage.TakeWithheld() == 2 && coverage.TakeWithheld() == 0);
 }
 
+void TestCampaignDraw() {
+  Game game;
+  for (auto epoch : {0u, 7u, 8u}) {
+    game.coverage.Lost();
+    game.omission.CampaignDraw(game.coverage);
+    CHECK(game.coverage.Guarded());
+    CHECK(game.omission.Omit(kWorld));
+    CHECK(!game.omission.Omit({}));
+    CHECK(!game.omission.Omit({.world = true, .clear = true}));
+    auto end = game.omission.EndFrame(kFront, epoch, false, game.coverage, game.now);
+    CHECK(end.frame.partial && end.frame.omitted == 1);
+    game.now += 1s;
+  }
+}
+
 void TestOmit() {
   Game game;
   Omission& omission = game.omission;
@@ -918,6 +933,7 @@ int main() {
   TestCoverage();
   TestMovieOutput();
   TestDrawAfterMovie();
+  TestCampaignDraw();
   TestOmit();
   TestRanges();
   TestFullLists();
