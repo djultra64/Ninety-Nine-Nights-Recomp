@@ -2,19 +2,11 @@
 
 ## [0.2.2](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.2)
 
-The new renderer takes ownership of the battlefield as the mission loads. A pause, a late frame or a HUD texture request no longer gives the original renderer permission to redraw that world. The interface and minimap still use the game's UI commands. GPU queries and memory writes can still run with world color output disabled.
+**The biggest change in the 0.2 series is how Ninety-Nine Nights draws a battle.** The previous PC builds translated the Xbox 360 graphics commands for each frame. Now a dedicated Vulkan renderer builds the battlefield on Windows and Linux from terrain, characters, formations and effects prepared from your own disc.
+
+When a charge fills the screen, the renderer follows the positions and poses of the troops between game updates. Combat still advances at **40 updates per second**. The renderer can draw intermediate frames for smoother movement on faster displays, without speeding up attacks or enemy AI. The new renderer takes ownership of the battlefield as the mission loads. A pause, a late frame or a HUD texture request no longer gives the original renderer permission to redraw that world. The interface and minimap still use the game's UI commands. GPU queries and memory writes can still run with world color output disabled.
 
 **An illustrated loading screen.** The campaign setup screen now shows a panorama from your copy of the game. It follows your language setting, with a gold progress bar for the 36 maps. Windows and Linux include the preparation tools. Windows also includes the Visual C++ runtime.
-
-## [0.2.1](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.1)
-
-The Windows and Linux packages include a private Python runtime for campaign preparation. Windows also includes the Visual C++ runtime. No separate installation or PATH changes are required. Keep your existing game data and saves.
-
-## [0.2.0](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.0)
-
-**The biggest change in 0.2.0 is how Ninety-Nine Nights draws a battle.** The previous PC builds translated the Xbox 360 graphics commands for each frame. Now a dedicated Vulkan renderer builds the battlefield on Windows and Linux from terrain, characters, formations and effects prepared from your own disc.
-
-When a charge fills the screen, the renderer follows the positions and poses of the troops between game updates. Combat still advances at **40 updates per second**. The renderer can draw intermediate frames for smoother movement on faster displays, without speeding up attacks or enemy AI. The original graphics path still draws parts of the interface. After two consecutive Vulkan presentations of the same battle, the game can skip the original world draw. It can resume that work during transitions, after a gap of 100 ms or more, or when the interface needs the original scene image. This decision is made frame by frame.
 
 ### What to look for
 
@@ -25,7 +17,7 @@ When a charge fills the screen, the renderer follows the positions and poses of 
 
 ### Before you play
 
-1. Install a current **Vulkan driver** and **Python 3.11 or newer** for campaign preparation. On Windows, make sure `python.exe` is on PATH. On Linux, make sure `python3` is available.
+1. Use a current **Vulkan driver**. The campaign tools are included. No separate Python installation or PATH changes are needed.
 2. Back up your `user` folder. Keep `recompdata` when upgrading. A complete 0.1.1 installation can update the Video menu without another disc import.
 3. For a fresh install, allow **10 GiB** plus room for graphics caches. Bring your own unmodified USA / Europe Xbox 360 copy (title ID `4D5307DB`, media ID `5D48689C`). Easy Setup accepts an ISO or the extracted game folder.
 4. Let the first launch finish preparing **36 maps**. Later launches reuse the local cache.
