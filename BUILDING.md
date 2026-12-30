@@ -70,7 +70,11 @@ cmake -S . -B local/entry -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPIL
 cmake --build local/entry --target N3 --parallel 8
 python tools/bootstrap_rexglue.py --game-root $game --sdk $sdk --destination local/host --fps60-control --fps60-sdk --vulkan-mission `
   --build --compiler (Get-Command clang++).Source --jobs 8
-python tools/package_release.py --program local/entry/N3.exe --host local/host/out/build/n3_recomp.exe `
+# Run from the x64 Developer PowerShell with the VC redist component installed.
+./tools/install-win-python.ps1 -Standalone -RuntimeRoot out/win-runtime
+python tools/package_release.py --embedded-python out/win-runtime/python `
+  --vc-crt "$env:VCToolsRedistDir/x64/Microsoft.VC143.CRT" `
+  --program local/entry/N3.exe --host local/host/out/build/n3_recomp.exe `
   --sdk $sdk --sdk-source local/sdk-src --output out/dist
 ```
 
@@ -106,23 +110,17 @@ CXXFLAGS="$flags" CFLAGS="$flags" python3 tools/bootstrap_rexglue.py \
   --game-root "$game" --sdk "$sdk" --destination local/host --fps60-control --fps60-sdk --vulkan-mission \
   --build --compiler /usr/bin/clang++-20 --jobs 8
 python3 tools/package_release.py --program local/entry/N3 --host local/host/out/build/n3_recomp \
-  --sdk "$sdk" --sdk-source local/sdk-src --output out/dist --appdir out/N3.AppDir
+  --sdk "$sdk" --sdk-source local/sdk-src --output out/base --appdir out/N3.AppDir
+bash tools/repackage-linux.sh out/N3.AppDir . /path/to/appimagetool /path/to/runtime-x86_64 out/dist
 ```
 
-The Linux tarball uses the Vulkan renderer and the patched SDL shared library. The executable looks up its libraries relative to its own location. The same command stages the AppDir. For an AppImage, use [appimagetool](https://github.com/AppImage/appimagetool) and the [x86-64 type 2 runtime](https://github.com/AppImage/type2-runtime).
-
-```bash
-umask 022
-ARCH=x86_64 appimagetool -n --runtime-file /path/to/runtime-x86_64 --comp zstd \
-  --mksquashfs-opt=-processors --mksquashfs-opt=2 --mksquashfs-opt=-no-xattrs \
-  out/N3.AppDir out/dist/Ninety-Nine-Nights-Recomp-v0.2.0-linux-x86_64.AppImage
-```
+The first step builds an intermediate AppDir. Distribute only the final archives from `out/dist`. The second step adds a pinned standalone CPython build and checks its SHA-256 before generating both the tarball and AppImage. It requires [appimagetool](https://github.com/AppImage/appimagetool) and the [x86-64 type 2 runtime](https://github.com/AppImage/type2-runtime).
 
 The release uses appimagetool build 370 (`11d54c9`) and runtime `fedfad5`. RecompLauncher unpacks the AppImage and runs `AppRun`. The script locates `N3` relative to itself, including when `APPIMAGE` is unset.
 
 ### RecompLauncher packaging
 
-`tools/package_release.py` uses the CMake project version for download names. Package 0.2.0 reuses the 0.1.0 native binaries. The Windows file properties and Linux application metadata still identify that build.
+`tools/package_release.py` uses the CMake project version for download names. Package 0.2.1 uses the native binaries from 0.2.0. Windows packaging checks the embedded Python distribution against the pinned file hashes and places Visual C++ DLLs next to both executables.
 
 The ZIP, tarball and AppDir all take `recomplauncher.json` from the repository root. Keep it next to `N3.exe` or `N3` and at `/recomplauncher.json` inside the AppImage. RecompLauncher resolves the versioned AppImage name to its unpacked `AppRun`. Both launch settings pass command-line flags only when selected.
 
@@ -130,7 +128,7 @@ With `RECOMPLAUNCHER=1`, N3 runs without a file picker. It uses `RECOMPLAUNCHER_
 
 ## 4. Source and library replacement
 
-The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.0/Ninety-Nine-Nights-Recomp-v0.2.0-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
+The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.1/Ninety-Nine-Nights-Recomp-v0.2.1-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
 
 To rebuild a modified library without the original game, follow step 1, then make changes in `local/sdk-src/thirdparty/FFmpeg` or `local/sdk-src/thirdparty/libmspack`. The corresponding subdirectories of `runtime-source/sdk/thirdparty/` supply the sources. Use the SDK configure and build commands for your OS above. Build and install the SDK only. A modified SDK is expected to differ from the official receipt.
 

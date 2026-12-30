@@ -49,3 +49,7 @@ Player builds contain the compiled translation of game code. No disc image, orig
 Xbox executable, game assets, music, extracted shaders or generated game source files
 are included. Setup verifies the player's own copy and prepares the menu resources
 on that computer. The project license does not grant rights to the original game.
+
+## Bundled campaign tools and Windows libraries
+
+The packages include a private CPython distribution under `runtime/preparer/python`. See its accompanying license files for the Python Software Foundation license and third-party notices. Windows packages also include Microsoft Visual C++ runtime components, copyright Microsoft Corporation.

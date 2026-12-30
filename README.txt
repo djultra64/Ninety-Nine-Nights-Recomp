@@ -1,5 +1,5 @@
 NINETY-NINE NIGHTS RECOMP
-Package 0.2.0  |  Windows and Linux x86-64  |  djultra64
+Package 0.2.1  |  Windows and Linux x86-64  |  djultra64
 
 This is an experimental, unofficial PC port. Bring your own unmodified Xbox 360
 disc image (.iso) or a complete extracted folder. The original game files and
@@ -10,10 +10,10 @@ present intermediate frames while combat keeps its original update rate.
 
 FIRST RUN
 
-1. Install Python 3.11 or newer and a Vulkan driver. Allow at least 10 GiB of free disk space, plus room for caches.
+1. Use a current Vulkan driver. Allow at least 10 GiB of free disk space, plus room for caches.
    Connect a controller. Keep the original files in a separate folder.
 2. On Windows, extract the entire ZIP to a writable folder and run N3.exe.
-   Use a current Vulkan driver and the Microsoft Visual C++ x64 runtime.
+   The Visual C++ runtime is included.
    On Linux, make the AppImage executable and run it. For the tar.gz build,
    extract into a new writable folder and run ./N3. Use a current Vulkan driver,
    glibc 2.38 or newer and a libstdc++ providing GLIBCXX_3.4.32.
@@ -30,8 +30,7 @@ both at their defaults to launch with the same options as before.
 
 Open Saves and Settings shows your profile. Open Logs shows recent game logs.
 Keep recompdata when upgrading. Video settings now include Draw distance.
-Install Python 3.11 or newer before starting (python.exe on PATH on Windows,
-python3 on Linux). The first launch prepares 36 maps from your local files.
+The campaign tools are included. The first launch prepares 36 maps from your local files.
 Let it finish. Later launches reuse this cache.
 
 PLAY

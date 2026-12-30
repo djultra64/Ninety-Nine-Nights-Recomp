@@ -170,10 +170,32 @@ def make_appdir(files: dict[str, Path], directory: Path) -> None:
             os.utime(path, (EPOCH, EPOCH))
 
 
-def pack(files: dict[str, Path], system: str, output: Path) -> Path:
+def windows_dependencies(python: Path, crt: Path) -> dict[str, Path]:
+    result = {}
+    for line in (ROOT / "config/windows-python.sha256").read_text().splitlines():
+        checksum, name = line.split("  ")
+        path = python / name
+        if digest(path) != checksum:
+            raise ValueError(f"unexpected embedded Python file: {name}")
+        result["runtime/preparer/python/" + name] = path
+    for name in ("msvcp140.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll",
+                 "vcruntime140.dll", "vcruntime140_1.dll"):
+        path = crt / name
+        validate_binary(path, "windows")
+        result["runtime/" + name] = path
+        if name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+            result[name] = path
+    return result
+
+
+def pack(files: dict[str, Path], system: str, output: Path, *,
+         python: Path | None = None, crt: Path | None = None) -> Path:
     verify(files, system)
     output.mkdir(parents=True, exist_ok=True)
     if system == "windows":
+        if not python or not crt:
+            raise ValueError("Windows packaging requires --embedded-python and --vc-crt")
+        files = {**files, **windows_dependencies(python, crt)}
         dest = output / asset("windows-x64.zip")
         with zipfile.ZipFile(dest, "x") as archive:
             for name, path in sorted(files.items()):
@@ -208,6 +230,8 @@ def main() -> None:
     parser.add_argument("--sdk-source", type=Path, required=True, help="patched SDK checkout")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--appdir", type=Path, help="also stage an AppDir on Linux")
+    parser.add_argument("--embedded-python", type=Path, help="verified Windows CPython folder")
+    parser.add_argument("--vc-crt", type=Path, help="x64 Microsoft.VC143.CRT redist folder")
     args = parser.parse_args()
     if sys.platform not in ("win32", "linux"):
         parser.error("only Windows and Linux x86-64 builds are supported")
@@ -219,7 +243,7 @@ def main() -> None:
     files = inventory(system, args.program, args.host, args.host.parent, sdk / "licenses")
     files["licenses/REXGLUE-THIRD-PARTY.md"] = args.sdk_source / "docs/site/pages/appendix/third-party.md"
     files["licenses/disasm/rexglue-NOTICE.txt"] = sdk / "bin/rexglue-NOTICE.txt"
-    pack(files, system, args.output)
+    pack(files, system, args.output, python=args.embedded_python, crt=args.vc_crt)
     if args.appdir:
         make_appdir(files, args.appdir)
 
