@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 # Package version used by tools/package_release.py. Native builds may be reused.
-project(N3Recomp VERSION 0.2.2 LANGUAGES CXX)
+project(N3Recomp VERSION 0.2.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -116,6 +116,17 @@ if(BUILD_TESTING)
     target_include_directories(audio_callback_fpscr_test PRIVATE "${N3_REX_SDK_INCLUDE}"
       tests/generated_stub)
     add_test(NAME audio_callback_fpscr COMMAND audio_callback_fpscr_test)
+
+    # The Vulkan backend's private headers are only in the patched SDK source tree.
+    set(N3_SDK_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/local/sdk-src" CACHE PATH "Patched ReXGlue source tree")
+    set(_n3_vulkan_dir "${N3_SDK_SOURCE}/src/gpu/xenos/vulkan")
+    if(EXISTS "${_n3_vulkan_dir}/guest_omission.h")
+      add_executable(vulkan_guest_omission_test tests/vulkan_guest_omission_test.cpp)
+      target_include_directories(vulkan_guest_omission_test PRIVATE "${N3_REX_SDK_INCLUDE}" "${_n3_vulkan_dir}")
+      add_test(NAME vulkan_guest_omission COMMAND vulkan_guest_omission_test)
+    else()
+      message(STATUS "Set N3_SDK_SOURCE to the patched SDK sources to test Vulkan guest omission")
+    endif()
   else()
     message(STATUS "ReXGlue 0.15.0 headers unavailable; audio callback test not configured")
   endif()

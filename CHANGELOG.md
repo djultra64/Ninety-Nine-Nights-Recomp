@@ -1,5 +1,11 @@
 # Release history
 
+## [0.2.3](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.3)
+
+**Fixed the Status menu during missions on Windows and Linux.** Selecting **Pause > Status** could leave the pause screen frozen while the menu continued accepting input. The character model now renders in Status, so you can inspect weapons and items and return to the battle.
+
+Thanks to the player who reported this through RecompLauncher and included a log.
+
 ## [0.2.2](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.2)
 
 **The biggest change in the 0.2 series is how Ninety-Nine Nights draws a battle.** The previous PC builds translated the Xbox 360 graphics commands for each frame. Now a dedicated Vulkan renderer builds the battlefield on Windows and Linux from terrain, characters, formations and effects prepared from your own disc.

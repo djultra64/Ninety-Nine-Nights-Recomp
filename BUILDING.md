@@ -128,7 +128,7 @@ With `RECOMPLAUNCHER=1`, N3 runs without a file picker. It uses `RECOMPLAUNCHER_
 
 ## 4. Source and library replacement
 
-The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.2/Ninety-Nine-Nights-Recomp-v0.2.2-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
+The [runtime source download](https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.3/Ninety-Nine-Nights-Recomp-v0.2.3-runtime-source.tar.gz) contains the FFmpeg and libmspack library sources used here, the FFmpeg configuration and overlay, the SDK module sources, build rules and patches. Tests and sample media unrelated to these libraries are omitted. The regular repository contains the host and installer sources. Recreate the supplementary archive with `python tools/runtime_source.py --sdk-source local/sdk-src --output out/dist`.
 
 To rebuild a modified library without the original game, follow step 1, then make changes in `local/sdk-src/thirdparty/FFmpeg` or `local/sdk-src/thirdparty/libmspack`. The corresponding subdirectories of `runtime-source/sdk/thirdparty/` supply the sources. Use the SDK configure and build commands for your OS above. Build and install the SDK only. A modified SDK is expected to differ from the official receipt.
 

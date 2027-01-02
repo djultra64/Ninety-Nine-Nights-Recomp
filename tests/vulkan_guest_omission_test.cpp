@@ -1,5 +1,5 @@
 // When the guest may leave out its world draws, and that no incomplete image can be shown.
-// No GPU: the header under test comes out of the SDK patch, see test_vulkan_guest_omission.py.
+// No GPU required. CTest uses the patched SDK's private header from N3_SDK_SOURCE.
 
 #include <cstdio>
 #include <cstdlib>
@@ -83,10 +83,10 @@ struct Game {
     return true;
   }
   /** @return True when the draw was recorded. */
-  bool Draw(u32 surface, Omission::Draw draw = kWorld) {
+  bool Draw(u32 surface, Omission::Draw draw = kWorld, Area area = kAll) {
     omission.Confirm(coverage, now);
-    if (!omission.Omit(draw)) return true;
-    omission.Mark(surface, kAll);
+    if (!omission.Omit(draw, surface, area)) return true;
+    omission.Mark(surface, area);
     return false;
   }
   /** The usual frame: the world, its copy that a later draw samples, the HUD and the final copy. */
@@ -190,9 +190,9 @@ void TestCampaignDraw() {
     game.coverage.Lost();
     game.omission.CampaignDraw(game.coverage);
     CHECK(game.coverage.Guarded());
-    CHECK(game.omission.Omit(kWorld));
-    CHECK(!game.omission.Omit({}));
-    CHECK(!game.omission.Omit({.world = true, .clear = true}));
+    CHECK(game.omission.Omit(kWorld, kMain, kAll));
+    CHECK(!game.omission.Omit({}, kMain, kAll));
+    CHECK(!game.omission.Omit({.world = true, .clear = true}, kMain, kAll));
     auto end = game.omission.EndFrame(kFront, epoch, false, game.coverage, game.now);
     CHECK(end.frame.partial && end.frame.omitted == 1);
     game.now += 1s;
@@ -202,20 +202,20 @@ void TestCampaignDraw() {
 void TestOmit() {
   Game game;
   Omission& omission = game.omission;
-  CHECK(!omission.Omit(kWorld) && !omission.IsFollowing());
+  CHECK(!omission.Omit(kWorld, kMain, kAll) && !omission.IsFollowing());
   game.Cover();
-  CHECK(omission.Omit(kWorld));
-  CHECK(!omission.Omit({}));  // HUD, and whatever looks like it.
-  CHECK(!omission.Omit({.world = true, .clear = true}));
-  CHECK(!omission.Omit({.world = true, .memexport = true}));
-  CHECK(!omission.Omit({.world = true, .query = true}));
+  CHECK(omission.Omit(kWorld, kMain, kAll));
+  CHECK(!omission.Omit({}, kMain, kAll));  // HUD, and whatever looks like it.
+  CHECK(!omission.Omit({.world = true, .clear = true}, kMain, kAll));
+  CHECK(!omission.Omit({.world = true, .memexport = true}, kMain, kAll));
+  CHECK(!omission.Omit({.world = true, .query = true}, kMain, kAll));
   const auto end = game.End();
   CHECK(end.frame.partial && end.frame.omitted == 1 && !end.frame.layer_lost);
   // Permission goes for whole frames, and something else may need every draw.
   game.allowed = false;
-  CHECK(omission.Omit(kWorld));
+  CHECK(omission.Omit(kWorld, kMain, kAll));
   game.End();
-  CHECK(!omission.IsActive() && !omission.Omit(kWorld));
+  CHECK(!omission.IsActive() && !omission.Omit(kWorld, kMain, kAll));
   CHECK(omission.GetVisit().draws == 2 && omission.GetVisit().frames == 2);
 }
 
@@ -325,6 +325,32 @@ void TestFullLists() {
   CHECK(Reads(game.omission, kWorldCopy));
 }
 
+void TestStatusPortrait() {
+  Game game;
+  game.Cover();
+  constexpr u32 surface = 560u << 12;
+  constexpr Area portrait{0, 0, 512, 560};
+  constexpr Area square{0, 0, 512, 512};
+  // Status draws its model before the battlefield reuses the same EDRAM.
+  // The UI samples the resolved portrait, not the later square pass.
+  for (u32 address : {0x08000000u, 0x12000000u}) {
+    const auto texture = MakeRange(address, 0x120000);
+    game.omission.CampaignDraw(game.coverage);
+    game.omission.Clear(surface, portrait);
+    CHECK(game.Draw(surface, kWorld, portrait));
+    game.omission.Copied(surface, portrait, texture);
+    game.omission.Clear(surface, portrait);
+    CHECK(!game.Draw(surface, kWorld, square));
+    CHECK(!game.Draw(surface + 1, kWorld, portrait));
+    CHECK(!game.Draw(kMain));
+    CHECK(game.Sample(kMain, texture, true));
+    auto end = game.End();
+    CHECK(end.frame.partial && !end.frame.layer_lost && end.frame.omitted == 3);
+    CHECK(game.omission.GetVisit().stop == OmitStop::kNone);
+    game.Paint();
+  }
+}
+
 void TestUiReadsTheWorld() {
   Game game;
   Omission& omission = game.omission;
@@ -343,7 +369,7 @@ void TestUiReadsTheWorld() {
   CHECK(GetDoubt(omission, kWorldCopy).age == 0);
   CHECK(game.Sample(kMain, kWorldCopy, true));
   // The rest of the frame is lost anyway.
-  CHECK(omission.IsActive() && omission.Omit(kWorld));
+  CHECK(omission.IsActive() && omission.Omit(kWorld, kMain, kAll));
   game.Paint(Coverage::kImages);
   auto end = game.End();
   CHECK(end.frame.partial && end.frame.layer_lost);
@@ -937,6 +963,7 @@ int main() {
   TestOmit();
   TestRanges();
   TestFullLists();
+  TestStatusPortrait();
   TestUiReadsTheWorld();
   TestTransientUiReadRecovery();
   TestUiRecoveryRequiresCleanCoveredFrames();

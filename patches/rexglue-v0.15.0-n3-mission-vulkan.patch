@@ -2087,7 +2087,7 @@ diff --git a/src/gpu/xenos/vulkan/guest_omission.h b/src/gpu/xenos/vulkan/guest_
 new file mode 100644
 --- /dev/null
 +++ b/src/gpu/xenos/vulkan/guest_omission.h
-@@ -0,0 +1,665 @@
+@@ -0,0 +1,671 @@
 +/**
 + * @file        gpu/xenos/vulkan/guest_omission.h
 + * @brief       When the guest may leave out its world draws, and which images that makes incomplete
@@ -2392,8 +2392,14 @@ new file mode 100644
 +  }
 +
 +  /** @return True to leave the draw out. Mark its targets then. */
-+  bool Omit(const Draw& draw) {
++  bool Omit(const Draw& draw, u32 color_surface, const Area& area) {
 +    if (!active_ || !draw.world || draw.clear || draw.memexport || draw.query) return false;
++    // Pause > Status renders the character with world shaders into a texture
++    // sampled by the menu. The next 512x512 pass reuses the same EDRAM.
++    // Match the guest scissor and GetSurface key, not a texture address.
++    constexpr u32 portrait_surface = 560u << 12;  // Base 0, pitch 560, 1 sample.
++    if (color_surface == portrait_surface && !area.left && !area.top &&
++        area.right == 512 && area.bottom == 560) return false;
 +    ++frame_.omitted;
 +    ++visit_.draws;
 +    return true;
@@ -2980,14 +2986,14 @@ new file mode 100644
 +      color_mask = 0;
 +      return false;
 +    }
-+    if (!omission.Omit(draw)) {
-+      return false;
-+    }
++    if (!draw.world || draw.clear) return false;
++    const u32 color = ColorKey(0);
 +    const hud::Area area = GuestScissor();
++    if (!omission.Omit(draw, color, area)) return false;
 +    ForTargets(depth, color_mask, [&](u32 surface) { omission.Mark(surface, area); });
 +    // What Draw does for a draw of the world, which is never repeated.
 +    if (pixel && (color_mask & 0b0111) && Watching()) {
-+      tracker.Draw(hud::Kind::kOther, ColorKey(0), 0);
++      tracker.Draw(hud::Kind::kOther, color, 0);
 +    }
 +    return true;
 +  }
@@ -3018,7 +3024,7 @@ new file mode 100644
 +        pixel_shader ? static_cast<const VulkanShader*>(&pixel_shader->GetShader()) : nullptr;
 +    const hud::Omission::Draw draw = Describe(vertex, pixel, depth, memexport);
 +    const hud::Area area = GuestScissor();
-+    if (omission.Omit(draw)) {
++    if (omission.Omit(draw, ColorKey(0), area)) {
 +      ForTargets(depth, color_mask, [&](u32 surface) { omission.Mark(surface, area); });
 +      return true;
 +    }

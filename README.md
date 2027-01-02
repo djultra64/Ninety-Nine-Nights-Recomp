@@ -4,14 +4,14 @@
 
 <p align="center">
   Play the Xbox 360 version of <strong>Ninety-Nine Nights</strong> natively on Windows and Linux.<br>
-  By <a href="https://github.com/djultra64"><strong>djultra64</strong></a> · <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.2">v0.2.2</a> · Experimental<br>
+  By <a href="https://github.com/djultra64"><strong>djultra64</strong></a> · <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/tag/v0.2.3">v0.2.3</a> · Experimental<br>
   <strong>Bring your own USA / Europe Xbox 360 copy (media ID <code>5D48689C</code>).</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.2/Ninety-Nine-Nights-Recomp-v0.2.2-windows-x64.zip"><img alt="Download for Windows x64 (ZIP)" src="https://img.shields.io/badge/Windows_x64-ZIP-22649b?style=for-the-badge"></a>
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.2/Ninety-Nine-Nights-Recomp-v0.2.2-linux-x86_64.AppImage"><img alt="Download for Linux x86-64 (AppImage)" src="https://img.shields.io/badge/Linux-AppImage-9c3933?style=for-the-badge"></a>
-  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.2/Ninety-Nine-Nights-Recomp-v0.2.2-linux-x86_64.tar.gz"><img alt="Download for Linux x86-64 (tar.gz)" src="https://img.shields.io/badge/Linux-tar.gz-875b25?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.3/Ninety-Nine-Nights-Recomp-v0.2.3-windows-x64.zip"><img alt="Download for Windows x64 (ZIP)" src="https://img.shields.io/badge/Windows_x64-ZIP-22649b?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.3/Ninety-Nine-Nights-Recomp-v0.2.3-linux-x86_64.AppImage"><img alt="Download for Linux x86-64 (AppImage)" src="https://img.shields.io/badge/Linux-AppImage-9c3933?style=for-the-badge"></a>
+  <a href="https://github.com/djultra64/Ninety-Nine-Nights-Recomp/releases/download/v0.2.3/Ninety-Nine-Nights-Recomp-v0.2.3-linux-x86_64.tar.gz"><img alt="Download for Linux x86-64 (tar.gz)" src="https://img.shields.io/badge/Linux-tar.gz-875b25?style=for-the-badge"></a>
 </p>
 
 <p align="center">
